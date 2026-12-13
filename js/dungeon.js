@@ -2564,7 +2564,7 @@ function renderQuickDeckHUD() {
           showToast(`${wObj.name} ausgerüstet (gegen ${wObj.targetName})!`, '⚔️');
           updateDungeonHUD();
         };
-        btn.addEventListener('pointerdown', equipNow);
+        btn.addEventListener('click', equipNow);
       });
     }
   }
@@ -2606,7 +2606,7 @@ function renderQuickDeckHUD() {
     }).join('');
 
     pCont.querySelectorAll('[data-quick-potion]').forEach(btn => {
-      btn.addEventListener('pointerdown', (e) => {
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
         const pid = btn.dataset.quickPotion;
         if ((wPotions[pid] || 0) <= 0) return;
@@ -3666,62 +3666,50 @@ function setupControls() {
     }
   };
 
-  // --- NEU: UNSICHTBARER FLOATING-JOYSTICK + TAP-TO-ACTION DIREKT AUF DEM SPIELFELD ---
+  // --- UNSICHTBARER FLOATING-JOYSTICK (OPTisch & TECHNISCH FÜR iOS SAFARI + ANDROID OPTIMIERT) ---
   const canvasEl = document.getElementById('gameCanvas');
   if (canvasEl) {
-    const DEADZONE_PX = 8;   // Ab 8px Ziehen läuft der Held los
-    const MAX_RADIUS_PX = 38; // Ab 38px gleitet der Ankerpunkt geschmeidig dem Daumen hinterher!
+    const DEADZONE_PX = 7;
+    const MAX_RADIUS_PX = 36;
 
-    canvasEl.addEventListener('pointerdown', (e) => {
-      if (!GS?.active || GS.paused) return;
-      // Auf Touchscreens & Maus-Drag auf dem Spielfeld aktivieren
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      if (touchJoy.active) return; // Zweiter Finger (z. B. für Waffen/Aktion) stört den Lauf-Daumen nicht!
-
-      e.preventDefault();
-      try { canvasEl.setPointerCapture(e.pointerId); } catch {}
-
+    const startJoy = (clientX, clientY, id) => {
+      if (!GS?.active || GS.paused || touchJoy.active) return;
       touchJoy.active = true;
-      touchJoy.pointerId = e.pointerId;
-      touchJoy.startClientX = e.clientX;
-      touchJoy.startClientY = e.clientY;
-      touchJoy.curClientX = e.clientX;
-      touchJoy.curClientY = e.clientY;
-      touchJoy.initialClientX = e.clientX;
-      touchJoy.initialClientY = e.clientY;
+      touchJoy.pointerId = id;
+      touchJoy.startClientX = clientX;
+      touchJoy.startClientY = clientY;
+      touchJoy.curClientX = clientX;
+      touchJoy.curClientY = clientY;
+      touchJoy.initialClientX = clientX;
+      touchJoy.initialClientY = clientY;
       touchJoy.maxTravelPx = 0;
       touchJoy.downTime = performance.now();
       touchJoy.vx = 0;
       touchJoy.vy = 0;
-    }, { passive: false });
+    };
 
-    canvasEl.addEventListener('pointermove', (e) => {
-      if (!touchJoy.active || e.pointerId !== touchJoy.pointerId) return;
-      if (!GS?.active || GS.paused) {
-        resetTouchJoystick();
-        return;
-      }
-      e.preventDefault();
+    const moveJoy = (clientX, clientY) => {
+      if (!touchJoy.active) return;
+      if (!GS?.active || GS.paused) { resetTouchJoystick(); return; }
 
-      touchJoy.curClientX = e.clientX;
-      touchJoy.curClientY = e.clientY;
+      touchJoy.curClientX = clientX;
+      touchJoy.curClientY = clientY;
 
       const totalFromInit = Math.hypot(
-        e.clientX - touchJoy.initialClientX,
-        e.clientY - touchJoy.initialClientY
+        clientX - touchJoy.initialClientX,
+        clientY - touchJoy.initialClientY
       );
       if (totalFromInit > touchJoy.maxTravelPx) touchJoy.maxTravelPx = totalFromInit;
 
-      let dx = e.clientX - touchJoy.startClientX;
-      let dy = e.clientY - touchJoy.startClientY;
+      let dx = clientX - touchJoy.startClientX;
+      let dy = clientY - touchJoy.startClientY;
       let dist = Math.hypot(dx, dy);
 
-      // Floating-Trick: Zieht der Daumen weiter als MAX_RADIUS_PX, wandert der Mittelpunkt mit -> sofortiger Richtungswechsel!
       if (dist > MAX_RADIUS_PX) {
-        touchJoy.startClientX = e.clientX - (dx / dist) * MAX_RADIUS_PX;
-        touchJoy.startClientY = e.clientY - (dy / dist) * MAX_RADIUS_PX;
-        dx = e.clientX - touchJoy.startClientX;
-        dy = e.clientY - touchJoy.startClientY;
+        touchJoy.startClientX = clientX - (dx / dist) * MAX_RADIUS_PX;
+        touchJoy.startClientY = clientY - (dy / dist) * MAX_RADIUS_PX;
+        dx = clientX - touchJoy.startClientX;
+        dy = clientY - touchJoy.startClientY;
         dist = MAX_RADIUS_PX;
       }
 
@@ -3732,38 +3720,72 @@ function setupControls() {
       } else {
         touchJoy.vx = dx / dist;
         touchJoy.vy = dy / dist;
-        // Für Haustür- & Zelteingang-Erkennung Richtungssignale synchron halten:
         touchDirs.up    = touchJoy.vy < -0.45;
         touchDirs.down  = touchJoy.vy >  0.45;
         touchDirs.left  = touchJoy.vx < -0.45;
         touchDirs.right = touchJoy.vx >  0.45;
       }
-    }, { passive: false });
-
-    const endCanvasTouch = (e) => {
-      if (!touchJoy.active || e.pointerId !== touchJoy.pointerId) return;
-      const wasQuickTap = touchJoy.maxTravelPx < 10 && (performance.now() - touchJoy.downTime) < 280;
-      resetTouchJoystick();
-      // Kurzes Tippen direkt aufs Spielfeld -> sofort Angreifen / Truhe öffnen / Sprechen!
-      if (wasQuickTap && GS?.active && !GS.paused) {
-        performAction();
-      }
     };
 
-    canvasEl.addEventListener('pointerup', endCanvasTouch);
-    canvasEl.addEventListener('pointercancel', () => resetTouchJoystick());
-  }
+    const endJoy = () => {
+      if (!touchJoy.active) return;
+      const wasQuickTap = touchJoy.maxTravelPx < 10 && (performance.now() - touchJoy.downTime) < 280;
+      resetTouchJoystick();
+      if (wasQuickTap && GS?.active && !GS.paused) performAction();
+    };
 
-  // Neuer schneller AKTION-Button direkt im Kampf-Deck unter dem Spielfeld (Multi-Touch-fähig!)
-  const quickActBtn = document.getElementById('btnQuickAction');
-  if (quickActBtn) {
-    quickActBtn.addEventListener('pointerdown', (e) => {
+    // Native Touch-Events für iPhone (iOS Safari) & Android
+    canvasEl.addEventListener('touchstart', (e) => {
+      if (!GS?.active || GS.paused) return;
       e.preventDefault();
-      performAction();
+      if (!touchJoy.active && e.changedTouches.length > 0) {
+        const t = e.changedTouches[0];
+        startJoy(t.clientX, t.clientY, t.identifier);
+      }
+    }, { passive: false });
+
+    canvasEl.addEventListener('touchmove', (e) => {
+      if (!touchJoy.active) return;
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === touchJoy.pointerId) {
+          moveJoy(t.clientX, t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    canvasEl.addEventListener('touchend', (e) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === touchJoy.pointerId) {
+          e.preventDefault();
+          endJoy();
+          break;
+        }
+      }
+    }, { passive: false });
+
+    canvasEl.addEventListener('touchcancel', () => resetTouchJoystick());
+
+    // Maus-Fallback zum Testen am PC / in VS Code
+    canvasEl.addEventListener('mousedown', (e) => {
+      if (e.button === 0) startJoy(e.clientX, e.clientY, 'mouse');
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (touchJoy.active && touchJoy.pointerId === 'mouse') moveJoy(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => {
+      if (touchJoy.active && touchJoy.pointerId === 'mouse') endJoy();
     });
   }
 
-  // Optionaler Schalter zum Ein-/Ausblenden des alten Steuerkreuzes
+  const quickActBtn = document.getElementById('btnQuickAction');
+  if (quickActBtn) {
+    quickActBtn.addEventListener('touchstart', (e) => { e.preventDefault(); performAction(); }, { passive: false });
+    quickActBtn.addEventListener('click', (e) => { e.preventDefault(); performAction(); });
+  }
+
   const toggleDpadBtn = document.getElementById('btn-toggle-classic-dpad');
   if (toggleDpadBtn) {
     toggleDpadBtn.onclick = () => {
