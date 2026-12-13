@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QuestAcademy – Physik Lern-RPG</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    input { user-select: text; }
+    .font-pixel { font-family: 'Press Start 2P', monospace; }
+    canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+    .retro-box {
+      background: #1e2230;
+      border: 3px solid #c89b4f;
+      box-shadow: inset 0 0 0 2px #0f111a, 0 6px 0 #0c0e15;
+      border-radius: 10px;
+    }
+    .dpad-btn {
+      background: rgba(36, 42, 61, 0.95);
+      border: 2px solid #8a99be;
+      box-shadow: 0 4px 0 #0e111a;
+      border-radius: 10px;
+      color: #f1f5f9;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; touch-action: none;
+    }
+    .dpad-btn:active, .dpad-btn.active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #0e111a;
+      background: #3f4b6e;
+      border-color: #f5c242;
+    }
+    .quiz-option {
+      background: #282e42; border: 2px solid #4d587a; border-radius: 10px;
+      transition: all 0.14s ease; text-align: left;
+    }
+    .quiz-option:hover:not(:disabled) { background: #333b54; border-color: #f5c242; }
+    .quiz-option.eliminated { opacity: 0.35; text-decoration: line-through; pointer-events: none; }
+    .quiz-option.correct { background: #165b33 !important; border-color: #4ade80 !important; color: #ecfdf5; }
+    .quiz-option.wrong { background: #6e1c24 !important; border-color: #f87171 !important; color: #fef2f2; }
+  </style>
+  <style>
+    /* Dynamischer Vollbild-Hintergrund hinter allen Screens */
+    #app-bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background-size: cover;
+      background-position: center bottom;
+      background-repeat: no-repeat;
+      transition: background-image 0.45s ease-in-out, filter 0.45s ease;
+    }
+    #app-bg-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.72) 0%, rgba(15, 23, 42, 0.58) 50%, rgba(15, 23, 42, 0.86) 100%);
+      pointer-events: none;
+    }
+    @keyframes slowPan {
+      0%   { transform: scale(1.04) translateX(0px); }
+      50%  { transform: scale(1.08) translateX(-14px); }
+      100% { transform: scale(1.04) translateX(0px); }
+    }
+    .bg-pan-anim {
+      animation: slowPan 26s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
+  <div id="app-bg-layer" class="bg-pan-anim"></div>
+  <div id="app-bg-overlay"></div>
+<!-- ================= GLOBALE TOP-BAR ================= -->
+  <header id="top-bar" class="hidden bg-slate-800/95 backdrop-blur border-b border-slate-700 px-4 py-2.5 sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
+      <!-- Links: Klickbarer Charakter + Rang -->
+      <button id="btn-open-character" class="flex items-center gap-3 bg-slate-700/60 hover:bg-slate-700 px-3 py-1.5 rounded-xl border border-slate-600 transition">
+        <div id="topbar-avatar" class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center text-xl shadow overflow-hidden">🧙‍♂️</div>
+        <div class="text-left">
+          <div id="topbar-name" class="font-bold text-sm leading-tight">Schüler</div>
+          <div id="topbar-title" class="text-xs text-amber-400 font-medium">Rang 1 • Neuling</div>
+        </div>
+      </button>
+
+      <!-- Rechts: Lehrer-Tools (nur im Testmodus), Rubine, Ton & Einstellungen (jeweils exakt 1x!) -->
+      <div class="flex items-center gap-2">
+        <button id="btn-teacher-tools" class="hidden bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-3 py-1.5 rounded-xl text-xs shadow">
+          🛠️ Lehrer-Tools
+        </button>
+        <button id="btn-back-to-cockpit" class="hidden bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-xl text-xs border border-emerald-500/50">
+          ↩️ Cockpit
+        </button>
+
+        <div class="flex items-center gap-2 bg-slate-950/90 px-3.5 py-1.5 rounded-xl border border-rose-500/40">
+          <span id="topbar-ruby-icon">💎</span>
+          <span id="topbar-rubies" class="font-extrabold text-rose-400 text-sm">0</span>
+        </div>
+
+        <button id="btn-sound-toggle" class="w-9 h-9 flex items-center justify-center bg-slate-700/60 hover:bg-slate-700 rounded-xl border border-slate-600 text-base transition" title="Ton an/aus">
+          🔊
+        </button>
+        <button id="btn-open-settings" class="w-9 h-9 flex items-center justify-center bg-slate-700/60 hover:bg-slate-700 rounded-xl border border-slate-600 text-base transition" title="Konto & Einstellungen">
+          ⚙️
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= HAUPTBEREICH ================= -->
+  <main class="max-w-6xl mx-auto p-3 sm:p-5">
+
+    <!-- 1. LOGIN SCREEN -->
+    <section id="screen-login" class="max-w-md mx-auto mt-8 bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl">
+      <div class="text-center mb-5">
+        <div class="text-5xl mb-2">🏰</div>
+        <h1 class="text-2xl font-extrabold">QuestAcademy</h1>
+        <p class="text-slate-400 text-xs mt-1">Melde dich mit deinem Plan-Namen (oder Wunschnamen) & Zugangscode an – oder scanne deinen QR-Code!</p>
+      </div>
+
+      <div id="login-error-box" class="hidden bg-rose-950/80 border border-rose-500/50 text-rose-300 text-xs p-3 rounded-xl mb-4 font-semibold"></div>
+
+      <div class="space-y-3.5">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Plan-Name oder Spielername</label>
+          <input id="login-user" type="text" placeholder="z. B. Fuchs-72-01" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Zugangscode / Passwort</label>
+          <input id="login-pass" type="password" placeholder="••••••" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500" />
+        </div>
+        <button id="btn-login-student" class="w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-3 rounded-xl transition shadow-lg">
+          🚀 Als Schüler anmelden
+        </button>
+
+        <div class="relative flex py-2 items-center">
+          <div class="flex-grow border-t border-slate-700"></div>
+          <span class="flex-shrink mx-3 text-slate-500 text-[11px]">LEHRKRAFT</span>
+          <div class="flex-grow border-t border-slate-700"></div>
+        </div>
+
+        <button id="btn-login-teacher" class="w-full bg-emerald-700 hover:bg-emerald-600 font-semibold py-2.5 rounded-xl transition text-sm">
+          👨‍🏫 Lehrer-Cockpit öffnen
+        </button>
+      </div>
+    </section>
+
+    <!-- 2. START-HUB -->
+    <section id="screen-hub" class="hidden space-y-6">
+      <div class="bg-gradient-to-br from-indigo-900/60 to-slate-800 p-6 rounded-2xl border border-indigo-500/30 flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div class="flex items-center gap-5">
+          <div id="hub-avatar" class="w-20 h-20 rounded-2xl bg-indigo-600/80 border-2 border-indigo-400 flex items-center justify-center text-5xl shadow-lg cursor-pointer">🧙‍♂️</div>
+          <div>
+            <span id="hub-rank-badge" class="text-xs uppercase tracking-wider bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full border border-amber-500/40 font-bold">Rang 1 • Neuling</span>
+            <h2 id="hub-welcome" class="text-2xl font-extrabold mt-2">Willkommen!</h2>
+            <p class="text-slate-300 text-sm">Gesamtfortschritt: <span id="hub-total-progress" class="font-bold text-emerald-400">0%</span></p>
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <button id="btn-hub-to-character" class="bg-slate-700 hover:bg-slate-600 px-5 py-3 rounded-xl font-bold transition">👕 Charakter & Kleidung</button>
+          <button id="btn-hub-to-worlds" class="bg-indigo-600 hover:bg-indigo-500 px-6 py-3 rounded-xl font-bold transition shadow-lg">🗺️ Zu den Leveln</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. CHARAKTER -->
+    <section id="screen-character" class="hidden space-y-6">
+      <div class="flex items-center justify-between">
+        <button data-nav="screen-hub" class="btn-back text-sm bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl border border-slate-700">← Zurück</button>
+        <h2 class="text-xl font-extrabold">Charakter & Globale Kleidung</h2>
+        <div></div>
+      </div>
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 flex flex-col items-center text-center">
+          <div id="char-preview-box" class="w-32 h-32 rounded-3xl bg-indigo-600 flex items-center justify-center text-7xl shadow-xl mb-4 border-4 border-indigo-400">🧙‍♂️</div>
+          <h3 id="char-name-display" class="text-xl font-bold">Schüler</h3>
+          <p id="char-title-display" class="text-amber-400 font-semibold text-sm mt-1">Rang 1</p>
+          <p class="text-xs text-slate-400 mt-3">Deine Kleidung gilt global und färbt auch deine Rüstung im Level!</p>
+        </div>
+        <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700">
+          <h3 class="font-bold mb-3">Outfits wählen (Global gültig)</h3>
+          <div id="outfit-list" class="grid grid-cols-2 gap-3"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. WELTKARTE -->
+    <section id="screen-worlds" class="hidden space-y-6">
+      <div class="flex items-center justify-between">
+        <button data-nav="screen-hub" class="btn-back text-sm bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl border border-slate-700">← Zum Start-Hub</button>
+        <h2 class="text-xl font-extrabold">Physik-Welten (Level 1–4)</h2>
+        <div></div>
+      </div>
+      <div id="worlds-grid" class="grid sm:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- 5. LEVEL-HUB -->
+    <section id="screen-level-detail" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <button data-nav="screen-worlds" class="btn-back text-sm bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl border border-slate-700">← Alle Welten</button>
+        <h2 id="level-detail-title" class="text-xl font-extrabold">Level 1</h2>
+        <div class="flex items-center gap-2">
+          <span id="level-detail-stars" class="text-sm font-bold text-amber-300 bg-amber-950/60 px-3 py-1 rounded-lg border border-amber-500/40">⭐ 0 / 25</span>
+          <span id="level-detail-progress" class="text-sm font-bold text-emerald-400 bg-emerald-950/60 px-3 py-1 rounded-lg border border-emerald-600/40">0%</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <button id="btn-level-inventory" class="bg-slate-800 hover:bg-slate-700 p-3 rounded-xl border border-slate-700 font-bold text-sm flex flex-col sm:flex-row items-center justify-center gap-2">
+          <span>🎒</span> <span>Level-Inventar</span>
+        </button>
+        <button id="btn-level-shop" class="bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 p-3 rounded-xl border border-amber-500/40 font-bold text-sm flex flex-col sm:flex-row items-center justify-center gap-2">
+          <span>🎲</span> <span>Shop & Gamble-Truhe</span>
+        </button>
+        <button id="btn-level-gallery" class="bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 p-3 rounded-xl border border-purple-500/40 font-bold text-sm flex flex-col sm:flex-row items-center justify-center gap-2">
+          <span>🏅</span> <span>Medaillen-Galerie</span>
+        </button>
+      </div>
+
+      <div id="sublevels-list" class="space-y-3"></div>
+    </section>
+
+    <!-- 6. DUNGEON SCREEN -->
+    <section id="screen-dungeon" class="hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <button id="btn-abort-dungeon" class="text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 px-3.5 py-2 rounded-xl border border-slate-600 font-bold">
+          ← Level verlassen
+        </button>
+        <div id="dungeon-header-title" class="font-pixel text-xs sm:text-sm text-amber-300 text-center"></div>
+        <div id="dungeon-streak-badge" class="text-xs font-extrabold bg-rose-950/80 border border-rose-500/40 text-rose-300 px-3 py-1.5 rounded-xl">
+          🔥 Serie: 0
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div class="lg:col-span-8 flex flex-col items-center">
+          <div class="w-full max-w-[540px] retro-box px-3 py-2 mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="dg-room-badge" class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 font-pixel text-[10px]">ORT 1/4</span>
+              <span id="dg-room-title" class="font-pixel text-xs text-white">Start</span>
+            </div>
+            <div id="dg-room-hint" class="text-xs text-amber-200 font-medium">Erkunde den Ort!</div>
+          </div>
+
+          <div class="relative w-full max-w-[540px] aspect-square retro-box p-1.5 bg-[#11151c] overflow-hidden">
+            <canvas id="gameCanvas" width="416" height="416" class="w-full h-full rounded"></canvas>
+            <!-- Alter überblendender Toast bleibt unsichtbar als Fallback im DOM -->
+            <div id="gameToast" class="hidden">
+              <span id="toastIcon"></span><p id="toastText"></p>
+            </div>
+          </div>
+
+          <!-- NEU: Festes, scrollbares Abenteuer-Logbuch (überdeckt niemals das Spielfeld!) -->
+          <div class="w-full max-w-[540px] mt-2.5 retro-box px-3.5 py-2.5 bg-[#141824]">
+            <div class="flex items-center justify-between border-b border-slate-700/80 pb-1.5 mb-1.5">
+              <span class="font-pixel text-[10px] text-amber-300">📜 ABENTEUER-CHRONIK & HINWEISE</span>
+              <span class="text-[10px] text-slate-400">Scrollen zum Nachlesen</span>
+            </div>
+            <div id="dg-message-log" class="h-24 overflow-y-auto space-y-1.5 pr-1 text-xs leading-snug select-text">
+              <div class="text-slate-400 italic text-xs">Hier werden alle Hinweise, Funde und Ereignisse gespeichert …</div>
+            </div>
+          </div>
+
+          <div class="w-full max-w-[540px] mt-3 flex items-center justify-between px-3 py-2 retro-box">
+            <div class="grid grid-cols-3 gap-1.5 w-32 h-32">
+              <div></div>
+              <button data-dir="up" class="dpad-btn text-base">▲</button>
+              <div></div>
+              <button data-dir="left" class="dpad-btn text-base">◀</button>
+              <div class="rounded-lg bg-slate-800/70 border border-slate-700 flex items-center justify-center text-[9px] text-slate-400 font-pixel">WASD</div>
+              <button data-dir="right" class="dpad-btn text-base">▶</button>
+              <div></div>
+              <button data-dir="down" class="dpad-btn text-base">▼</button>
+              <div></div>
+            </div>
+            <div class="hidden sm:block text-center text-xs text-slate-300 space-y-1">
+              <p><b class="text-amber-300">Bewegen:</b> WASD / Pfeile</p>
+              <p><b class="text-amber-300">Interaktion:</b> Leertaste / E</p>
+              <p class="text-[11px] text-emerald-300">Geöffnete Tore bleiben dauerhaft frei!</p>
+            </div>
+            <button id="btnActionTouch" class="w-20 h-20 rounded-full bg-gradient-to-b from-amber-400 to-amber-600 border-4 border-amber-200 shadow-[0_4px_0_#78350f] active:translate-y-1 flex flex-col items-center justify-center text-slate-950 font-pixel">
+              <span class="text-lg">⚔️</span>
+              <span class="text-[8px] mt-0.5">AKTION</span>
+            </button>
+          </div>
+        </div>
+
+        <aside class="lg:col-span-4 w-full flex flex-col gap-3">
+          <div class="retro-box p-3.5 space-y-2.5">
+            <div>
+              <div class="flex justify-between text-xs font-bold text-red-300 mb-1">
+                <span class="font-pixel text-[10px]">HERZEN</span>
+                <span id="dg-hearts-num">3/3</span>
+              </div>
+              <div id="dg-hearts-row" class="flex gap-1.5"></div>
+            </div>
+            <div class="pt-2 border-t border-slate-700/80">
+              <div class="flex justify-between text-xs font-bold text-sky-300 mb-1">
+                <span class="font-pixel text-[10px]">MANA (TIPPS)</span>
+                <span id="dg-mana-num">3/3</span>
+              </div>
+              <div id="dg-mana-row" class="flex gap-1.5"></div>
+            </div>
+            <div class="pt-2 border-t border-slate-700/80">
+              <div class="text-[10px] font-pixel text-amber-300 mb-1.5">RUCKSACK-TRÄNKE</div>
+              <div id="dg-potions-bar" class="flex flex-wrap gap-1.5"></div>
+            </div>
+          </div>
+
+          <div class="retro-box p-3.5">
+            <div class="flex justify-between items-center mb-2">
+              <span class="font-pixel text-[10px] text-amber-300">KARTE</span>
+              <span id="dg-explored-badge" class="text-xs text-slate-300 font-bold">1/4 Orte</span>
+            </div>
+            <div class="bg-[#121622] border border-slate-700 rounded-lg p-2 flex justify-center">
+              <canvas id="minimapCanvas" width="200" height="150"></canvas>
+            </div>
+            <!-- NEU: Klare Farb-Legende zur Gebietskarte -->
+            <div class="mt-2.5 pt-2 border-t border-slate-700/80 grid grid-cols-2 gap-x-2 gap-y-1.5 text-[11px] text-slate-300">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-sm bg-emerald-400 border border-white inline-block shrink-0"></span>
+                <span>Dein Standort</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block shrink-0"></span>
+                <span>Wächter / Boss</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block shrink-0"></span>
+                <span>Artefakt-Truhe</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block shrink-0"></span>
+                <span>Händlerzelt</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-sm bg-violet-400 inline-block shrink-0"></span>
+                <span>Kartograph (Haus)</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-3 h-1 rounded bg-amber-500 inline-block shrink-0"></span>
+                <span>Verschl. Tor</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="retro-box p-3.5">
+            <div class="flex justify-between items-center mb-2">
+              <span class="font-pixel text-[10px] text-emerald-300">LEVEL-ARTEFAKTE</span>
+              <span id="dg-items-badge" class="text-xs text-slate-300 font-bold">0/2</span>
+            </div>
+            <div id="dg-inventory-grid" class="space-y-1.5"></div>
+          </div>
+
+          <div class="retro-box p-3.5">
+            <span class="font-pixel text-[10px] text-amber-300 block mb-2">5-STERNE-ZIELE</span>
+            <div id="dg-stars-checklist" class="space-y-1 text-xs"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 7. VOLLWERTIGES LEHRER-COCKPIT -->
+    <section id="screen-teacher" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-emerald-950/60 border border-emerald-600/40 p-4 rounded-2xl">
+        <div>
+          <h2 class="text-xl font-extrabold text-emerald-300">👨‍🏫 Lehrer-Cockpit • Klassen & Fortschritte</h2>
+          <p class="text-xs text-slate-300">Klassen anlegen, QR-Zugangsbögen (PDF) generieren, Schülerstände prüfen & Passwörter zurücksetzen</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-change-teacher-pin" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl text-xs border border-slate-600 font-semibold">
+            🔐 Lehrer-PIN ändern<div class="flex flex-wrap items-center gap-2">
+          <button id="btn-start-teacher-play" class="bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow">
+            🎮 Spiel im Lehrer-Testmodus testen
+          </button>
+          <button id="btn-change-teacher-pin" class="bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl text-xs border border-slate-600 font-semibold">
+            🔐 Lehrer-PIN ändern
+          </button>
+          <button data-nav="screen-login" class="btn-back bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl text-xs border border-slate-600 font-bold">
+            Abmelden
+          </button>
+        </div>
+          </button>
+          <button data-nav="screen-login" class="btn-back bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-xl text-xs border border-slate-600 font-bold">
+            Abmelden
+          </button>
+        </div>
+      </div>
+
+      <!-- Neue Klasse anlegen -->
+      <div class="bg-slate-800 p-5 rounded-2xl border border-slate-700">
+        <h3 class="font-bold text-sm text-emerald-300 mb-3">➕ Neue Klasse mit Plan-Namen & QR-Codes anlegen</h3>
+        <div class="grid sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Klassenbezeichnung</label>
+            <input id="input-class-name" type="text" placeholder="z. B. 7.2" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Anzahl Schüler (1–60)</label>
+            <input id="input-class-count" type="number" value="32" min="1" max="60" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+          </div>
+          <button id="btn-create-class" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 px-4 rounded-xl text-sm transition shadow">
+            ✨ Klasse & Zugänge generieren
+          </button>
+        </div>
+      </div>
+
+      <!-- Klassen-Auswahl Tabs -->
+      <div id="teacher-class-tabs" class="flex flex-wrap gap-2"></div>
+
+      <!-- Aktive Klassen-Übersicht & Schüler-Tabelle -->
+      <div id="teacher-class-detail" class="bg-slate-800 p-5 rounded-2xl border border-slate-700 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-700">
+          <div>
+            <h3 id="teacher-active-class-title" class="font-extrabold text-lg">Klasse</h3>
+            <span id="teacher-class-avg" class="text-xs text-emerald-400 font-bold">Klassen-Schnitt: 0%</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-print-class-pdf" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-4 py-2 rounded-xl text-xs shadow">
+              📄 QR-Zugangsbogen (PDF / Druck)
+            </button>
+            <button id="btn-delete-class" class="bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-600/40 font-semibold px-3 py-2 rounded-xl text-xs">
+              🗑️ Klasse löschen
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="text-xs uppercase text-slate-400 border-b border-slate-700">
+              <tr>
+                <th class="py-2 pr-3">Plan-Name / Spitzname</th>
+                <th class="py-2 pr-3">Aktueller Code</th>
+                <th class="py-2 pr-3">Rang & Schätze</th>
+                <th class="py-2 pr-3">Fortschritt (L1–L4)</th>
+                <th class="py-2 text-right">QR & Passwort-Reset</th>
+              </tr>
+            </thead>
+            <tbody id="teacher-students-tbody" class="divide-y divide-slate-700/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ALLGEMEINES MODAL -->
+  <div id="modal-overlay" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-title" class="text-lg font-extrabold">Titel</h3>
+        <button id="btn-close-modal" class="text-slate-400 hover:text-white text-xl">✕</button>
+      </div>
+      <div id="modal-body" class="text-sm text-slate-300 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- PHYSIK-QUIZ-MODAL FÜR DEN DUNGEON -->
+  <div id="quizModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+    <div class="retro-box w-full max-w-2xl p-4 sm:p-6 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-700">
+        <div class="flex items-center gap-3">
+          <canvas id="quizIconCanvas" width="48" height="48" class="w-12 h-12 rounded-lg bg-slate-900 border border-amber-400/60 p-1"></canvas>
+          <div>
+            <span id="quizCategoryBadge" class="text-[10px] font-pixel uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">PHYSIK-PRÜFUNG</span>
+            <h2 id="quizActionTitle" class="font-pixel text-xs sm:text-sm text-white mt-1">Aktion</h2>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-700 text-xs">
+          <span id="quizHeartsDisplay" class="font-bold text-red-400">❤️❤️❤️</span>
+          <span class="text-slate-600">|</span>
+          <span id="quizManaDisplay" class="font-bold text-sky-400">💧💧💧</span>
+        </div>
+      </div>
+<!-- BOSS-TIMER-LEISTE (Nur im Bosskampf sichtbar: 30s bzw. 60s mit Stundenglas!) -->
+      <div id="quizTimerBox" class="hidden mb-3 bg-slate-950/90 border border-amber-500/50 rounded-xl p-2.5">
+        <div class="flex items-center justify-between text-xs font-extrabold mb-1.5">
+          <span id="quizBossPhaseBadge" class="text-rose-400 font-pixel text-[10px]">⚔️ BOSS-AUFGABE 1 / 3</span>
+          <span id="quizTimerText" class="text-amber-300 font-mono text-sm">⏱️ 30s</span>
+        </div>
+        <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+          <div id="quizTimerBar" class="bg-amber-400 h-full transition-all duration-200" style="width: 100%"></div>
+        </div>
+      </div>
+      <div class="bg-[#151926] border-2 border-slate-700 rounded-lg p-3.5 mb-4">
+        <div id="quizTopicLabel" class="text-[11px] font-semibold text-amber-300 mb-1">Thema</div>
+        <p id="quizQuestionText" class="text-sm sm:text-base font-bold text-white leading-relaxed"></p>
+      </div>
+
+      <div id="quizHintBox" class="hidden bg-sky-950/80 border-2 border-sky-400/70 rounded-lg p-3 mb-4 text-xs sm:text-sm text-sky-100">
+        <b class="text-sky-300">🔮 Physik-Tipp:</b> <span id="quizHintText"></span>
+      </div>
+
+      <div id="quizOptionsContainer" class="grid grid-cols-1 gap-2.5 mb-4"></div>
+
+      <div id="quizFeedbackBox" class="hidden rounded-lg p-3.5 mb-4 border-2 text-xs sm:text-sm">
+        <p id="quizFeedbackTitle" class="font-pixel text-xs mb-1.5"></p>
+        <p id="quizFeedbackExplanation" class="leading-relaxed"></p>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-700">
+        <button id="btnUseMana" class="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold px-3.5 py-2 rounded-xl text-xs">
+          🔮 Mana-Tipp (-1 Mana & 50:50)
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="btnCancelQuiz" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold">Zurückziehen</button>
+          <button id="btnContinueQuiz" class="hidden bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-5 py-2 rounded-xl text-xs">Weiter ▶</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

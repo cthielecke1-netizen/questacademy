@@ -1,0 +1,1166 @@
+// js/app.js
+import { renderWardrobeScreen, stopWardrobePreview, enforceValidOutfit, TITLE_CATALOG } from './wardrobe.js';
+import { preloadAllAssets, spriteImg, CutSprites } from './sprites.js';
+import { WORLD_CONTENT } from './catalog.js';
+import {
+  ensureDemoClassIfEmpty,
+  authenticateStudent,
+  authenticateByQrToken,
+  updateStudentCredentials,
+  authenticateTeacher,
+  getActiveTeacher,
+  changeActiveTeacherPassword,
+  logoutTeacher
+} from './db.js';
+import {
+  OUTFITS,
+  WORLDS,
+  playerState,
+  activeStudentAccount,
+  isTeacherMode,
+  loadStudentIntoState,
+  enterTeacherSandbox,
+  clearActiveStudent,
+  teacherUnlockWorldItems,
+  teacherUnlockEverything100,
+  teacherResetSandbox,
+  saveState,
+  getWorldStarsCount,
+  isWorldUnlocked,
+  isSublevelUnlocked,
+  getWorldProgress,
+  getTotalProgress,
+  getRankAndTitle,
+  activeGrade,
+  switchGradeCampaign,
+  getProfileProgressSummary,
+  unlockTrophy
+} from './state.js';
+import {
+  renderInventoryModal,
+  renderGalleryModal,
+  openShopModal
+} from './shop.js';
+import {
+  startDungeonRun,
+  stopDungeonRun,
+  isDungeonRunning,
+  suspendDungeonForWardrobe,
+  resumeDungeonFromWardrobe,
+  getActiveDungeonContext,
+  teacherDungeonUnlockAll,
+  teacherDungeonInstantWin,
+  SoundFX
+} from './dungeon.js';
+import {
+  initTeacherDashboard,
+  renderTeacherDashboard
+} from './teacher.js';
+
+// Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
+const WORLD_BACKGROUNDS = {
+  start:  './assets/start_bg.png',
+  1:      './assets/1.Level.png',
+  2:      './assets/BG (2).png',
+  3:      './assets/BG.png',
+  4:      './assets/BG (1).png',
+  boss:   './assets/BG (1).png'
+};
+
+let resolvedStartBgUrl = null;
+
+function resolveStartBackground() {
+  if (resolvedStartBgUrl) return Promise.resolve(resolvedStartBgUrl);
+  const candidates = [
+    './assets/start_bg.png',
+    './assets/start_bg.jpg',
+    './assets/start_bg.jpeg',
+    './assets/6fe3709c.jpeg',
+    './assets/BG.png'
+  ];
+  return new Promise((resolve) => {
+    let idx = 0;
+    const tryNext = () => {
+      if (idx >= candidates.length) {
+        resolvedStartBgUrl = './assets/BG.png';
+        resolve(resolvedStartBgUrl);
+        return;
+      }
+      const url = candidates[idx++];
+      const testImg = new Image();
+      testImg.onload = () => {
+        resolvedStartBgUrl = url;
+        resolve(url);
+      };
+      testImg.onerror = tryNext;
+      testImg.src = encodeURI(url);
+    };
+    tryNext();
+  });
+}
+
+function ensureBackgroundLayers() {
+  if (document.getElementById('dynamic-bg-wrap')) return;
+
+  // Verhindert, dass Tailwind-Klassen wie bg-slate-950 auf html/body/screens das Bild verdecken!
+  document.documentElement.style.backgroundColor = '#0b1120';
+  document.body.className = document.body.className
+    .replace(/\bbg-slate-\d+\b/g, '')
+    .replace(/\bbg-gray-\d+\b/g, '');
+  document.body.style.backgroundColor = 'transparent';
+
+  // Falls einzelne Screens (z.B. #screen-login) einen vollen dunklen Hintergrund haben, transparent machen
+  ['screen-login', 'screen-hub', 'screen-worlds', 'screen-world-detail', 'screen-character', 'screen-dungeon'].forEach(id => {
+    const sc = document.getElementById(id);
+    if (sc) {
+      sc.classList.remove('bg-slate-950', 'bg-slate-900', 'bg-[#0b0f19]');
+      sc.style.backgroundColor = 'transparent';
+    }
+  });
+
+  const wrap = document.createElement('div');
+  wrap.id = 'dynamic-bg-wrap';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;';
+  wrap.innerHTML = `
+    <div id="dynamic-bg-img" style="
+      position:absolute;inset:-16px;
+      background-size:cover;background-position:center center;background-repeat:no-repeat;
+      transition:opacity 0.4s ease, transform 20s ease-in-out;
+      transform:scale(1.03);
+    "></div>
+    <div id="dynamic-bg-tint" style="
+      position:absolute;inset:0;
+      background:linear-gradient(180deg, rgba(11,17,32,0.45) 0%, rgba(15,23,42,0.32) 50%, rgba(11,17,32,0.72) 100%);
+      transition:opacity 0.5s ease, background 0.4s ease;
+    "></div>
+  `;
+  document.body.prepend(wrap);
+
+  Array.from(document.body.children).forEach(el => {
+    if (el.id !== 'dynamic-bg-wrap' && !el.classList.contains('fixed')) {
+      el.style.position = 'relative';
+      el.style.zIndex = '10';
+    }
+  });
+}
+
+export async function setSceneBackground(modeKey = 'start') {
+  ensureBackgroundLayers();
+  const imgEl = document.getElementById('dynamic-bg-img');
+  const tintEl = document.getElementById('dynamic-bg-tint');
+  if (!imgEl || !tintEl) return;
+
+  let rawUrl = WORLD_BACKGROUNDS[modeKey] || WORLD_BACKGROUNDS.start;
+  if (modeKey === 'start') {
+    rawUrl = await resolveStartBackground();
+  }
+  imgEl.style.backgroundImage = `url("${encodeURI(rawUrl)}")`;
+
+  const biomeScreenTints = {
+    1: 'linear-gradient(180deg, rgba(6,32,22,0.72) 0%, rgba(15,23,42,0.55) 50%, rgba(6,24,18,0.86) 100%)',
+    2: 'linear-gradient(180deg, rgba(52,18,9,0.74) 0%, rgba(28,16,12,0.56) 50%, rgba(20,10,8,0.88) 100%)',
+    3: 'linear-gradient(180deg, rgba(15,13,46,0.74) 0%, rgba(24,20,64,0.54) 50%, rgba(10,10,28,0.88) 100%)',
+    4: 'linear-gradient(180deg, rgba(42,30,15,0.74) 0%, rgba(28,24,18,0.56) 50%, rgba(18,15,12,0.88) 100%)'
+  };
+  if (biomeScreenTints[modeKey]) {
+    tintEl.style.background = biomeScreenTints[modeKey];
+  } else if (modeKey === 'start') {
+    tintEl.style.background = 'linear-gradient(180deg, rgba(11,17,32,0.34) 0%, rgba(15,23,42,0.25) 50%, rgba(11,17,32,0.68) 100%)';
+  } else {
+    tintEl.style.background = 'linear-gradient(180deg, rgba(35,10,18,0.70) 0%, rgba(15,23,42,0.52) 50%, rgba(11,17,32,0.86) 100%)';
+  }
+}
+
+/**
+ * Zeigt für `durationMs` (z. B. 2200 ms beim Einloggen!) NUR das reine Start-Titelbild ohne UI-Boxen!
+ * Ein Klick überspringt die Pause jederzeit sofort.
+ */
+export async function playTitleSplash(welcomeText = 'QuestAcademy • Physik-Abenteuer', durationMs = 2200) {
+  await setSceneBackground('start');
+  const tintEl = document.getElementById('dynamic-bg-tint');
+  if (tintEl) tintEl.style.opacity = '0.15'; // Volle Strahlkraft für das Titelbild!
+
+  // Alle UI-Elemente kurz sanft ausblenden
+  const uiNodes = Array.from(document.body.children).filter(el => el.id !== 'dynamic-bg-wrap');
+  uiNodes.forEach(el => {
+    el.style.transition = 'opacity 0.35s ease';
+    el.style.opacity = '0';
+    el.style.pointerEvents = 'none';
+  });
+
+  // Dezentes Titel-Banner unten am Bildrand
+  const banner = document.createElement('div');
+  banner.style.cssText = 'position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:90;padding:10px 24px;border-radius:999px;background:rgba(15,23,42,0.78);border:1px solid rgba(251,191,36,0.6);color:#fef08a;font-weight:800;font-size:14px;letter-spacing:0.06em;backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,0.5);cursor:pointer;';
+  banner.textContent = `✨ ${welcomeText}`;
+  document.body.appendChild(banner);
+
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('click', finish);
+      window.removeEventListener('keydown', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, durationMs);
+    setTimeout(() => {
+      window.addEventListener('click', () => { clearTimeout(timer); finish(); }, { once: true });
+      window.addEventListener('keydown', () => { clearTimeout(timer); finish(); }, { once: true });
+    }, 150);
+  });
+
+  banner.remove();
+  if (tintEl) tintEl.style.opacity = '1';
+  uiNodes.forEach(el => {
+    el.style.opacity = '1';
+    el.style.pointerEvents = '';
+  });
+}
+
+ensureDemoClassIfEmpty();
+
+const screens = [
+  'screen-login',
+  'screen-hub',
+  'screen-character',
+  'screen-worlds',
+  'screen-level-detail',
+  'screen-dungeon',
+  'screen-teacher'
+];
+
+let currentActiveScreen = null;
+let returnScreenFromWardrobe = 'screen-hub';
+
+export function showScreen(screenId) {
+  const targetEl = document.getElementById(screenId);
+  if (!targetEl) {
+    console.warn('[showScreen] Unbekannte Screen-ID:', screenId, '-> Fallback auf screen-hub');
+    screenId = 'screen-hub';
+  }
+
+  // Falls noch kein aktiver Screen gemerkt war, zuerst den aktuell sichtbaren Screen im DOM finden!
+  if (!currentActiveScreen) {
+    const visibleNow = Array.from(document.querySelectorAll('[id^="screen-"]'))
+      .find(el => !el.classList.contains('hidden') && el.id !== 'screen-login');
+    currentActiveScreen = visibleNow ? visibleNow.id : 'screen-hub';
+  }
+
+  // 1. Merken, woher wir kamen, falls wir in den Kleiderschrank wechseln (niemals 'screen-login' merken!)
+  if (screenId === 'screen-character' && currentActiveScreen !== 'screen-character') {
+    returnScreenFromWardrobe = (currentActiveScreen && currentActiveScreen !== 'screen-login')
+      ? currentActiveScreen
+      : 'screen-hub';
+
+    if (returnScreenFromWardrobe === 'screen-dungeon' && isDungeonRunning()) {
+      suspendDungeonForWardrobe();
+    }
+  }
+
+  // 2. Laufendes Unterlevel NUR stoppen, wenn wir NICHT im Dungeon und NICHT kurz im Kleiderschrank sind!
+  if (screenId !== 'screen-dungeon' && screenId !== 'screen-character') {
+    stopDungeonRun();
+  }
+
+  currentActiveScreen = screenId;
+
+  // 3. ALLE echten 'screen-...'-Elemente aus index.html automatisch umschalten (egal wie sie genau heißen!)
+  document.querySelectorAll('[id^="screen-"]').forEach(el => {
+    el.classList.toggle('hidden', el.id !== screenId);
+  });
+
+  // Topbar auf dem Login-Screen verstecken, auf allen anderen Screens zeigen
+  const topbar = document.getElementById('app-topbar') || document.querySelector('header');
+  if (topbar) {
+    topbar.classList.toggle('hidden', screenId === 'screen-login');
+  }
+
+  // Avatar oben links in der Topbar klickbar machen -> öffnet jederzeit den Kleiderschrank
+  const topAvatarBox = document.getElementById('topbar-avatar')?.parentElement;
+  if (topAvatarBox && !topAvatarBox.dataset.wardrobeBound) {
+    topAvatarBox.dataset.wardrobeBound = '1';
+    topAvatarBox.style.cursor = 'pointer';
+    topAvatarBox.title = 'Kleiderschrank & Charakter öffnen';
+    topAvatarBox.onclick = () => {
+      if (currentActiveScreen !== 'screen-login') showScreen('screen-character');
+    };
+  }
+
+  // 4. Passendes Hintergrundbild setzen (nur für Menü-Screens; Welten & Dungeon setzen ihr eigenes Bild!)
+  if (['screen-login', 'screen-hub', 'screen-worlds', 'screen-character', 'screen-teacher'].includes(screenId)) {
+    setSceneBackground('start');
+  }
+
+  // 5. UI aktualisieren
+  if (screenId !== 'screen-login') {
+    updateUI();
+  }
+
+  // 6. Kleiderschrank öffnen + Zurück-Button sauber verdrahten
+  if (screenId === 'screen-character') {
+    const backBtn = document.querySelector('#screen-character button');
+    if (backBtn) {
+      const fromRunningLevel = returnScreenFromWardrobe === 'screen-dungeon' && isDungeonRunning();
+      backBtn.textContent = fromRunningLevel ? '← Zurück ins Level' : '← Zurück';
+
+      backBtn.onclick = (e) => {
+        e.preventDefault();
+        if (returnScreenFromWardrobe === 'screen-dungeon' && isDungeonRunning()) {
+          const ctx = getActiveDungeonContext();
+          showScreen('screen-dungeon');
+          if (ctx) setSceneBackground(ctx.isBoss ? 'boss' : ctx.worldId);
+          resumeDungeonFromWardrobe();
+        } else {
+          const safeTarget = (returnScreenFromWardrobe && returnScreenFromWardrobe !== 'screen-login')
+            ? returnScreenFromWardrobe
+            : 'screen-hub';
+          showScreen(safeTarget);
+        }
+      };
+    }
+
+    preloadAllAssets().then(() => {
+      renderWardrobeScreen(() => updateUI());
+    });
+  } else {
+    stopWardrobePreview();
+  }
+}
+
+function getCurrentAvatarIcon() {
+  const found = OUTFITS.find(o => o.id === playerState.equippedOutfit);
+  return found ? found.icon : '🧙‍♂️';
+}
+
+export function openGradeCampaignModal(isInitialLogin = false) {
+  if (isDungeonRunning()) {
+    return openModal(
+      '🔒 Kampagnen-Wechsel im Level gesperrt',
+      '<p class="text-xs text-slate-300">Verlasse zuerst das laufende Unterlevel, bevor du zwischen Klasse 7 und Klasse 9 wechselst!</p>'
+    );
+  }
+
+  const s7 = getProfileProgressSummary(7);
+  const s9 = getProfileProgressSummary(9);
+
+  const cardHtml = (grade, badge, title, topics, summary, accentClass) => {
+    const isCurrent = activeGrade === grade;
+    return `
+      <button data-pick-grade="${grade}" class="w-full text-left p-4 rounded-2xl border-2 transition-all space-y-2 ${
+        isCurrent
+          ? `${accentClass} ring-2 ring-amber-400/80 shadow-lg scale-[1.01]`
+          : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 hover:border-slate-500'
+      }">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-white/15 text-amber-300">
+            ${badge}
+          </span>
+          <span class="text-xs font-extrabold ${isCurrent ? 'text-emerald-300' : 'text-slate-400'}">
+            ${isCurrent ? '✓ Aktuell gewählt' : 'Auswählen →'}
+          </span>
+        </div>
+        <div class="font-extrabold text-base text-white">${title}</div>
+        <div class="text-xs text-slate-300 leading-snug">${topics}</div>
+        <div class="pt-2 border-t border-white/10 flex items-center justify-between text-xs font-bold">
+          <span class="text-amber-300">⭐ ${summary.stars} / 100 Sterne (${summary.pct}%)</span>
+          <span class="text-rose-300">💎 ${summary.rubies} Rubine</span>
+        </div>
+      </button>
+    `;
+  };
+
+  openModal(
+    isInitialLogin ? '🏰 Wähle deinen Helden & Jahrgang!' : '🎓 Physik-Kampagne wechseln (Klasse 7 ⇄ 9)',
+    `<div class="space-y-3">
+       <p class="text-xs text-slate-300">
+         Jeder Jahrgang besitzt einen <b>eigenen Helden-Spielstand</b> (eigene Sterne, Rubine, Ausrüstung & Haustiere). Du kannst jederzeit wechseln!
+       </p>
+       ${cardHtml(
+         7,
+         '🎓 Jahrgang 7',
+         'Abenteuer der 7. Klasse',
+         'Thermodynamik I & II • Kräfte I & II',
+         s7,
+         'bg-gradient-to-br from-emerald-950/80 to-slate-900 border-emerald-400'
+       )}
+       ${cardHtml(
+         9,
+         '⚡ Jahrgang 9',
+         'Abenteuer der 9. Klasse',
+         'Bewegung I & II • Elektromagnetismus I & II',
+         s9,
+         'bg-gradient-to-br from-indigo-950/85 to-slate-900 border-cyan-400'
+       )}
+     </div>`
+  );
+
+  document.querySelectorAll('[data-pick-grade]').forEach(btn => {
+    btn.onclick = () => {
+      const chosen = Number(btn.dataset.pickGrade);
+      switchGradeCampaign(chosen);
+      closeModal();
+      showScreen(isTeacherMode ? 'screen-worlds' : 'screen-hub');
+      updateUI();
+    };
+  });
+}
+
+function ensureGradeSwitchButtons() {
+  // 1. Kompakter Umschalter oben rechts in der Topbar (neben den Rubinen)
+  let topBtn = document.getElementById('btn-topbar-grade');
+  if (!topBtn) {
+    const rubyBox = document.getElementById('topbar-rubies')?.parentElement;
+    if (rubyBox && rubyBox.parentElement) {
+      topBtn = document.createElement('button');
+      topBtn.id = 'btn-topbar-grade';
+      topBtn.type = 'button';
+      topBtn.onclick = () => openGradeCampaignModal(false);
+      rubyBox.parentElement.insertBefore(topBtn, rubyBox);
+    }
+  }
+  if (topBtn) {
+    topBtn.className = `px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+      activeGrade === 9
+        ? 'bg-cyan-950/85 hover:bg-cyan-900 border-cyan-400/60 text-cyan-200'
+        : 'bg-emerald-950/85 hover:bg-emerald-900 border-emerald-400/60 text-emerald-200'
+    }`;
+    topBtn.innerHTML = `🎓 Kl. ${activeGrade} <span class="opacity-70">⇄</span>`;
+    topBtn.title = 'Zwischen Klasse 7 und Klasse 9 wechseln';
+  }
+
+  // 2. Großer Kampagnen-Button direkt im Start-Hub
+  let hubBtn = document.getElementById('btn-hub-switch-grade');
+  const hubCharBtn = document.getElementById('btn-hub-to-character');
+  if (!hubBtn && hubCharBtn && hubCharBtn.parentElement) {
+    hubBtn = document.createElement('button');
+    hubBtn.id = 'btn-hub-switch-grade';
+    hubBtn.type = 'button';
+    hubBtn.onclick = () => openGradeCampaignModal(false);
+    hubCharBtn.parentElement.insertBefore(hubBtn, hubCharBtn);
+  }
+  if (hubBtn) {
+    hubBtn.className = 'bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 px-4 py-3 rounded-xl font-bold transition text-sm';
+    hubBtn.textContent = `🎓 Klasse ${activeGrade} ⇄ ${activeGrade === 7 ? '9' : '7'}`;
+  }
+}
+
+export function updateUI() {
+  ensureGradeSwitchButtons();
+  // NEU: Lehrer-Tools & Cockpit-Button im Lehrer-Testmodus automatisch sichtbar schalten!
+  document.getElementById('btn-teacher-tools')?.classList.toggle('hidden', !isTeacherMode);
+  document.getElementById('btn-back-to-cockpit')?.classList.toggle('hidden', !isTeacherMode);
+
+  enforceValidOutfit();
+  // ... Rest von updateUI() bleibt unverändert ...
+  const outfitId = playerState.equippedOutfit || 'mage';
+  const fallbackIcon = getCurrentAvatarIcon();
+  const rankTitle = getRankAndTitle();
+  const totalProg = getTotalProgress();
+
+  document.getElementById('topbar-avatar').innerHTML = spriteImg(`portrait_${outfitId}`, fallbackIcon, 'w-8 h-8');
+  document.getElementById('topbar-name').textContent = playerState.username;
+  document.getElementById('topbar-title').textContent = rankTitle;
+  document.getElementById('topbar-rubies').textContent = playerState.rubies;
+  const rubyEl = document.getElementById('topbar-ruby-icon');
+  if (rubyEl) rubyEl.innerHTML = spriteImg('icon_ruby', '💎', 'w-5 h-5 inline-block');
+
+  document.getElementById('hub-avatar').innerHTML = spriteImg(`portrait_${outfitId}`, fallbackIcon, 'w-16 h-16');
+  document.getElementById('hub-rank-badge').textContent = rankTitle;
+  document.getElementById('hub-welcome').textContent = `Hallo, ${playerState.username}!`;
+  document.getElementById('hub-total-progress').textContent = `${totalProg}%`;
+
+  renderWorlds();
+}
+
+function renderOutfits() {
+  const container = document.getElementById('outfit-list');
+  container.innerHTML = '';
+  OUTFITS.forEach(outfit => {
+    const active = playerState.equippedOutfit === outfit.id;
+    const btn = document.createElement('button');
+    btn.className = `p-3 rounded-xl border text-left flex items-center gap-3 transition ${
+      active ? 'bg-indigo-600/30 border-indigo-400' : 'bg-slate-900/60 border-slate-700 hover:border-slate-500'
+    }`;
+    btn.innerHTML = `
+      ${spriteImg(`portrait_${outfit.id}`, outfit.icon, 'w-11 h-11 shrink-0 bg-slate-800 rounded-lg p-1')}
+      <div>
+        <div class="font-bold text-sm">${outfit.name}</div>
+        <div class="text-xs ${active ? 'text-indigo-300' : 'text-slate-400'}">${active ? 'Ausgerüstet' : 'Anziehen'}</div>
+      </div>
+    `;
+    btn.onclick = () => {
+      playerState.equippedOutfit = outfit.id;
+      saveState();
+      updateUI();
+    };
+    container.appendChild(btn);
+  });
+}
+
+const WORLD_CARD_STYLES = {
+  1: {
+    biomeLabel: '🌲 Sommerwald & Kerker-Gewölbe',
+    icon: '🌲',
+    bossKey: 'colossus',
+    petKey: 'pet_salamander',
+    cardBorder: 'border-emerald-500/60 hover:border-emerald-400',
+    cardShadow: 'shadow-[0_8px_28px_rgba(16,185,129,0.18)]',
+    overlayGrad: 'linear-gradient(135deg, rgba(6,36,24,0.88) 10%, rgba(15,23,42,0.72) 100%)',
+    badgeClass: 'bg-emerald-950/90 text-emerald-300 border-emerald-500/50',
+    barClass: 'bg-gradient-to-r from-emerald-500 to-lime-400',
+    accentText: 'text-emerald-300',
+    subRowClass: 'bg-emerald-950/35 border-emerald-500/35 hover:border-emerald-400/60',
+    playBtnClass: 'bg-emerald-600 hover:bg-emerald-500 text-white'
+  },
+  2: {
+    biomeLabel: '🌋 Sonnenwüste & Magma-Schmiede',
+    icon: '🌋',
+    bossKey: 'satyr',
+    petKey: 'pet_phoenix',
+    cardBorder: 'border-amber-500/60 hover:border-orange-400',
+    cardShadow: 'shadow-[0_8px_28px_rgba(249,115,22,0.20)]',
+    overlayGrad: 'linear-gradient(135deg, rgba(58,20,10,0.88) 10%, rgba(28,16,12,0.72) 100%)',
+    badgeClass: 'bg-orange-950/90 text-amber-300 border-orange-500/50',
+    barClass: 'bg-gradient-to-r from-orange-500 to-amber-300',
+    accentText: 'text-amber-300',
+    subRowClass: 'bg-orange-950/35 border-orange-500/35 hover:border-amber-400/60',
+    playBtnClass: 'bg-orange-600 hover:bg-orange-500 text-white'
+  },
+  3: {
+    biomeLabel: '🔮 Sternenkrater & Astral-Zitadelle',
+    icon: '🔮',
+    bossKey: 'crab',
+    petKey: 'pet_owl',
+    cardBorder: 'border-cyan-400/60 hover:border-fuchsia-400',
+    cardShadow: 'shadow-[0_8px_28px_rgba(56,189,248,0.20)]',
+    overlayGrad: 'linear-gradient(135deg, rgba(17,15,48,0.90) 10%, rgba(30,27,75,0.74) 100%)',
+    badgeClass: 'bg-indigo-950/90 text-cyan-300 border-cyan-400/50',
+    barClass: 'bg-gradient-to-r from-purple-500 to-cyan-400',
+    accentText: 'text-cyan-300',
+    subRowClass: 'bg-indigo-950/40 border-cyan-500/35 hover:border-cyan-400/60',
+    playBtnClass: 'bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-extrabold'
+  },
+  4: {
+    biomeLabel: '⚙️ Mechanik-Akademie & Uhrwerk',
+    icon: '⚙️',
+    bossKey: 'queen',
+    petKey: 'pet_griffin',
+    cardBorder: 'border-yellow-500/60 hover:border-yellow-300',
+    cardShadow: 'shadow-[0_8px_28px_rgba(234,179,8,0.18)]',
+    overlayGrad: 'linear-gradient(135deg, rgba(46,33,18,0.90) 10%, rgba(28,25,23,0.75) 100%)',
+    badgeClass: 'bg-amber-950/90 text-yellow-200 border-yellow-500/50',
+    barClass: 'bg-gradient-to-r from-amber-600 to-yellow-300',
+    accentText: 'text-yellow-300',
+    subRowClass: 'bg-stone-900/75 border-yellow-600/40 hover:border-yellow-400/70',
+    playBtnClass: 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold'
+  }
+};
+
+const cachedWorldBanners = {};
+
+// Zeichnet ein scharfes 16-Bit-Landschafts-Diorama (288x64 px) direkt aus den echten Biom-Sprites der Welt!
+function getWorldBiomeBannerDataUrl(worldId) {
+  if (cachedWorldBanners[worldId]) return cachedWorldBanners[worldId];
+  const theme = CutSprites.worldThemes?.[worldId];
+  if (!theme || !theme.ground) return null;
+
+  const cols = 9, rows = 2;
+  const c = document.createElement('canvas');
+  c.width = cols * 32;  // 288 px
+  c.height = rows * 32; // 64 px
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  // 1. Boden, Details, Pfad & Wasser/Lava/Äther/Aquädukt
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const px = x * 32, py = y * 32;
+      ctx.drawImage(theme.ground, px, py, 32, 32);
+      if ((x + y) % 3 === 0 && theme.tuft) ctx.drawImage(theme.tuft, px, py, 32, 32);
+      if (x === 2 && y === 1 && theme.detail) ctx.drawImage(theme.detail, px, py, 32, 32);
+      if (y === 1 && x >= 3 && x <= 6 && theme.path) ctx.drawImage(theme.path, px, py, 32, 32);
+      if (x === 7 && theme.waterFrames?.[0]) ctx.drawImage(theme.waterFrames[0], px, py, 32, 32);
+    }
+  }
+
+  // 2. Typische Props des Bioms (Bäume/Kakteen/Kristalle/Säulen, Zaun/Rohr/Feder, Busch/Zahnrad, Haus)
+  if (theme.house) ctx.drawImage(theme.house, 32, 0, 56, 56);
+  if (theme.fence) ctx.drawImage(theme.fence, 3 * 32, 4, 28, 28);
+  if (theme.bush)  ctx.drawImage(theme.bush, 5 * 32 + 2, 4, 28, 28);
+  if (theme.rock)  ctx.drawImage(theme.rock, 8 * 32, 32, 30, 30);
+  if (theme.tree) {
+    ctx.drawImage(theme.tree, 2, -2, 34, 42);
+    ctx.drawImage(theme.tree, 8 * 32 - 2, -4, 34, 42);
+  }
+
+  // 3. Welt-Haustier links auf dem Pfad & Elementar-Phantom rechts als lebendige Vorschau!
+  const style = WORLD_CARD_STYLES[worldId] || WORLD_CARD_STYLES[1];
+  const petSpr = CutSprites[style.petKey];
+  if (petSpr) ctx.drawImage(petSpr, 4 * 32 + 2, 30, 28, 28);
+
+  const phantomSpr = CutSprites.worldMobIcon?.[worldId]?.phantom || CutSprites.mob_phantom;
+  if (phantomSpr) ctx.drawImage(phantomSpr, 6 * 32 - 2, 22, 36, 36);
+
+  // Sanfte Vignette unten für sauberen Übergang in die Karte
+  const grad = ctx.createLinearGradient(0, 38, 0, 64);
+  grad.addColorStop(0, 'rgba(15,23,42,0)');
+  grad.addColorStop(1, 'rgba(15,23,42,0.55)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 38, c.width, 26);
+
+  cachedWorldBanners[worldId] = c.toDataURL();
+  return cachedWorldBanners[worldId];
+}
+
+function renderWorlds() {
+  const grid = document.getElementById('worlds-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  WORLDS.forEach(world => {
+    const prog = getWorldProgress(world.id);
+    const stars = getWorldStarsCount(world.id);
+    const access = isWorldUnlocked(world.id);
+    const st = WORLD_CARD_STYLES[world.id] || WORLD_CARD_STYLES[1];
+    const bannerUrl = getWorldBiomeBannerDataUrl(world.id);
+
+    const card = document.createElement('div');
+    card.className = `rounded-2xl border-2 overflow-hidden transition duration-200 ${st.cardBorder} ${st.cardShadow} ${
+      access.unlocked ? 'cursor-pointer hover:scale-[1.015]' : 'opacity-65 cursor-not-allowed grayscale-[35%]'
+    }`;
+
+    const bgUrl = encodeURI(WORLD_BACKGROUNDS[world.id]);
+    card.style.backgroundImage = `${st.overlayGrad}, url("${bgUrl}")`;
+    card.style.backgroundSize = 'cover';
+    card.style.backgroundPosition = 'center';
+
+    card.innerHTML = `
+      ${bannerUrl ? `
+        <div class="relative h-20 w-full overflow-hidden border-b border-white/10 bg-slate-950/60">
+          <img src="${bannerUrl}" alt="${st.biomeLabel}" class="w-full h-full object-cover" style="image-rendering:pixelated;" />
+          <span class="absolute top-2 left-2.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border backdrop-blur-sm ${st.badgeClass}">
+            ${st.biomeLabel}
+          </span>
+          <span class="absolute top-2 right-2.5 text-xs font-extrabold px-2 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/40 text-amber-300">
+            ⭐ ${stars}/25
+          </span>
+        </div>
+      ` : ''}
+
+      <div class="p-4 sm:p-5">
+        <div class="flex items-start justify-between gap-3 mb-3">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-xl bg-slate-950/75 border border-white/15 flex items-center justify-center text-2xl shrink-0 shadow-inner">
+              ${access.unlocked ? st.icon : '🔒'}
+            </div>
+            <div>
+              <h3 class="font-extrabold text-lg text-white leading-tight">${world.title}</h3>
+              <p class="text-xs text-slate-300 mt-0.5">${world.theme}</p>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <span class="font-extrabold ${st.accentText} text-base block">${prog}%</span>
+            <span class="text-[11px] text-slate-400">Fortschritt</span>
+          </div>
+        </div>
+
+        <div class="w-full bg-slate-950/80 h-2.5 rounded-full overflow-hidden border border-white/10">
+          <div class="${st.barClass} h-full transition-all duration-300" style="width: ${prog}%"></div>
+        </div>
+
+        ${access.reason ? `<p class="text-xs text-amber-300 mt-2.5 font-semibold">🔒 ${access.reason}</p>` : ''}
+      </div>
+    `;
+
+    card.onclick = () => {
+      if (!access.unlocked) return openModal('🔒 Welt noch verschlossen', `<p>${access.reason}</p>`);
+      openWorldDetail(world.id);
+    };
+    grid.appendChild(card);
+  });
+}
+
+function openWorldDetail(worldId) {
+  setSceneBackground(worldId);
+  playerState.activeWorldId = worldId;
+  saveState();
+  const world = WORLDS.find(w => w.id === worldId);
+  const wData = playerState.worldsData[worldId];
+  const st = WORLD_CARD_STYLES[worldId] || WORLD_CARD_STYLES[1];
+
+  document.getElementById('level-detail-title').textContent = `${st.icon} ${world.title} • ${st.biomeLabel.replace(/^[^\s]+\s/, '')}`;
+  document.getElementById('level-detail-stars').textContent = `⭐ ${getWorldStarsCount(worldId)} / 25`;
+  document.getElementById('level-detail-progress').textContent = `${getWorldProgress(worldId)}%`;
+
+  const list = document.getElementById('sublevels-list');
+  list.innerHTML = '';
+
+  const bossImgHtml = spriteImg(`enemy_${st.bossKey}`, '👑', 'w-10 h-10 shrink-0');
+  const SUB_BOSS_KEYS = ['phantom', 'subboss_golem', 'subboss_gargoyle', 'subboss_archon'];
+
+  // Dynamische Gesamtfragenzahl der Welt (100) + Schwierigkeits-Stufenbezeichnungen
+  const totalWorldQuestions = WORLD_CONTENT[worldId]?.questions?.length || 100;
+  const TIER_LABELS = [
+    'Einstieg & Grundlagen',
+    'Alltag & Phänomene',
+    'Vertiefung & Anwendung',
+    'Rechnen & Kombination',
+    'Meister-Transfer'
+  ];
+
+  world.sublevels.forEach((sub, idx) => {
+    const earnedStars = wData.stars[sub.id] || 0;
+    const starDisplay = '⭐'.repeat(earnedStars) + '☆'.repeat(5 - earnedStars);
+    const access = isSublevelUnlocked(worldId, sub);
+
+    // Exakt dieselbe Stufen-Formel wie in buildSublevelQuestionDeck (20 -> 40 -> 60 -> 80 -> 100)
+    const stepNum = sub.isBoss ? 5 : Math.min(5, idx + 1);
+    const unlockedQuestions = Math.min(totalWorldQuestions, Math.round((totalWorldQuestions / 5) * stepNum));
+    const tierLabel = TIER_LABELS[stepNum - 1] || TIER_LABELS[4];
+
+    const subBossKey = SUB_BOSS_KEYS[idx % SUB_BOSS_KEYS.length];
+    const subBossCanvas = CutSprites.worldMobIcon?.[worldId]?.[subBossKey] || CutSprites.mob_phantom;
+    const subBossImgHtml = subBossCanvas
+      ? `<img src="${subBossCanvas.toDataURL()}" class="w-9 h-9 object-contain shrink-0" style="image-rendering:pixelated;" alt="" />`
+      : '👻';
+
+    const row = document.createElement('div');
+    row.className = `p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 backdrop-blur-sm ${
+      sub.isBoss
+        ? 'bg-rose-950/55 border-rose-500/60 shadow-[0_0_20px_rgba(244,63,94,0.15)]'
+        : st.subRowClass
+    } ${!access.unlocked ? 'opacity-65' : ''}`;
+
+    row.innerHTML = `
+      <div class="flex items-center gap-3.5">
+        <div class="w-12 h-12 rounded-xl bg-slate-950/75 border border-white/10 flex items-center justify-center shrink-0">
+          ${!access.unlocked ? '<span class="text-xl">🔒</span>' : (sub.isBoss ? bossImgHtml : subBossImgHtml)}
+        </div>
+        <div>
+          <div class="font-bold flex flex-wrap items-center gap-2 ${sub.isBoss ? 'text-rose-300' : 'text-white'}">
+            <span>${sub.name}</span>
+            ${sub.isBoss
+              ? '<span class="text-[10px] uppercase px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/40 text-rose-200">30s Boss-Dungeon</span>'
+              : `<span class="text-[10px] uppercase px-2 py-0.5 rounded border ${st.badgeClass}">45s Wächter</span>`}
+          </div>
+          <div class="text-xs text-slate-300/80 mt-0.5">
+            ${sub.isBoss
+              ? `Gewölbe: ${sub.rooms} Kammern • Schlüssel-Rätsel & 3-Phasen-Champion`
+              : `Gebiet: ${sub.rooms} Orte • ${sub.chests} Artefakt-Truhen • ${sub.enemies} Gegner`}
+          </div>
+          <div class="mt-1.5 flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border ${
+              sub.isBoss
+                ? 'bg-rose-950/80 border-rose-400/40 text-amber-200'
+                : 'bg-slate-950/70 border-slate-600/70 text-sky-200'
+            }">
+              📚 Pool: ${unlockedQuestions} / ${totalWorldQuestions} Fragen • ${tierLabel}
+            </span>
+          </div>
+          <div class="text-sm tracking-widest mt-1.5">
+            ${starDisplay} <span class="text-xs text-slate-400 tracking-normal">(${earnedStars}/5 Sterne)</span>
+          </div>
+          ${access.reason ? `<div class="text-xs text-amber-300 font-semibold mt-1">${access.reason}</div>` : ''}
+        </div>
+      </div>
+      <button class="px-5 py-2.5 rounded-xl font-bold text-sm transition shrink-0 ${
+        access.unlocked
+          ? (sub.isBoss ? 'bg-rose-600 hover:bg-rose-500 text-white shadow' : `${st.playBtnClass} shadow`)
+          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+      }">
+        ${access.unlocked ? (sub.isBoss ? '🏰 Boss-Kampf' : '⚔️ Spielen') : 'Gesperrt'}
+      </button>
+    `;
+    row.querySelector('button').onclick = () => {
+      if (access.unlocked) launchSublevel(worldId, sub);
+    };
+    list.appendChild(row);
+  });
+
+  showScreen('screen-level-detail');
+}
+
+function launchSublevel(worldId, subConfig) {
+  setSceneBackground(subConfig.isBoss ? 'boss' : worldId);
+  showScreen('screen-dungeon');
+  startDungeonRun(worldId, subConfig, (result) => {
+    const wData = playerState.worldsData[worldId];
+    const newTrophies = [];
+
+    if (result.victory) {
+      wData.stars[subConfig.id] = Math.max(wData.stars[subConfig.id] || 0, result.stars);
+
+      // Alle passenden Trophäen prüfen & freischalten!
+      if (subConfig.index === 0) newTrophies.push(...unlockTrophy(worldId, 'sub1'));
+      if (subConfig.isBoss)      newTrophies.push(...unlockTrophy(worldId, 'boss'));
+      if (result.wrongAnswers === 0)    newTrophies.push(...unlockTrophy(worldId, 'no_wrong'));
+      if (result.manaSpent === 0)       newTrophies.push(...unlockTrophy(worldId, 'no_mana'));
+      if (result.healPotionsUsed === 0) newTrophies.push(...unlockTrophy(worldId, 'no_heal'));
+      if (result.stars === 5)           newTrophies.push(...unlockTrophy(worldId, '5stars'));
+
+      saveState();
+
+      const trophiesBanner = newTrophies.length
+        ? `<div class="bg-purple-950/70 border border-purple-400/60 p-3 rounded-xl space-y-1.5">
+             <div class="text-xs font-extrabold uppercase text-amber-300">🏅 Neue Trophäe(n) freigeschaltet!</div>
+             ${newTrophies.map(t => `
+               <div class="flex items-center gap-2 text-xs text-white font-bold">
+                 ${spriteImg(t.sprite, t.icon, 'w-6 h-6')}
+                 <span>${t.name}</span>
+               </div>`).join('')}
+           </div>`
+        : '';
+
+      const criteriaHtml = result.criteria.map(c =>
+        `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-700/60">
+           <span>${c.label}</span>
+           <span class="font-bold ${c.met ? 'text-emerald-400' : 'text-rose-400'}">${c.met ? '⭐ Erfüllt' : '✕ Nicht erfüllt'}</span>
+         </div>`
+      ).join('');
+
+      openModal(
+        `🏆 ${subConfig.name} geschafft!`,
+        `<div class="text-center py-1">
+           <div class="text-3xl tracking-widest mb-1">${'⭐'.repeat(result.stars)}${'☆'.repeat(5 - result.stars)}</div>
+           <div class="font-extrabold text-amber-300">${result.stars} von 5 Sternen erreicht!</div>
+           <div class="text-xs text-rose-300 mt-1">Gesammelte Rubine: <b>+${result.rubiesEarned} 💎</b></div>
+         </div>
+         ${trophiesBanner}
+         <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-700">${criteriaHtml}</div>
+         <button id="btn-after-dungeon" class="w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-2.5 rounded-xl mt-2">
+           Zurück zur Level-Übersicht
+         </button>`
+      );
+    } else {
+      // Niederlage -> Schaltet die "Stehaufmännchen"-Trophäe (1x besiegt worden) frei!
+      newTrophies.push(...unlockTrophy(worldId, 'defeated'));
+
+      const defeatTrophyHtml = newTrophies.length
+        ? `<div class="bg-purple-950/70 border border-purple-400/60 p-3 rounded-xl flex items-center gap-3">
+             ${spriteImg(newTrophies[0].sprite, '💀', 'w-8 h-8')}
+             <div class="text-xs">
+               <div class="font-extrabold text-amber-300">🏅 Neue Trophäe erhalten: ${newTrophies[0].name}!</div>
+               <div class="text-slate-300">${newTrophies[0].desc}</div>
+             </div>
+           </div>`
+        : '';
+
+      openModal(
+        '💔 Keine Herzen mehr!',
+        `<p>Deine bisher gesammelten Streak-Rubine (<b>+${result.rubiesEarned} 💎</b>) bleiben gespeichert!</p>
+         ${defeatTrophyHtml}
+         <button id="btn-after-dungeon" class="w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-2.5 rounded-xl mt-2">
+           Neuer Versuch
+         </button>`
+      );
+    }
+
+    document.getElementById('btn-after-dungeon').onclick = () => {
+      closeModal();
+      openWorldDetail(worldId);
+    };
+  });
+}
+
+function openModal(title, htmlContent) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = htmlContent;
+  document.getElementById('modal-overlay').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.add('hidden');
+}
+
+document.getElementById('btn-close-modal').onclick = closeModal;
+
+document.getElementById('btn-sound-toggle').onclick = (e) => {
+  const on = SoundFX.toggle();
+  e.target.textContent = on ? '🔊' : '🔇';
+};
+
+document.getElementById('btn-abort-dungeon').onclick = () => {
+  stopDungeonRun();
+  openWorldDetail(playerState.activeWorldId);
+};
+
+// --- LEHRER-TESTMODUS STARTEN & TOOLS-MENÜ ---
+document.getElementById('btn-start-teacher-play').onclick = () => {
+  enterTeacherSandbox();
+  enterTeacherSandbox(activeGrade);
+  showScreen('screen-worlds');
+  openGradeCampaignModal(true);
+};
+
+document.getElementById('btn-back-to-cockpit').onclick = () => {
+  stopDungeonRun();
+  clearActiveStudent();
+  showScreen('screen-teacher');
+};
+
+document.getElementById('btn-teacher-tools').onclick = () => {
+  if (!isTeacherMode) return;
+  const wId = playerState.activeWorldId || 1;
+  const inDungeon = isDungeonRunning();
+
+  openModal(
+    '🛠️ Lehrer-Testwerkzeuge (Sandbox)',
+    `<p class="text-xs text-amber-300 bg-amber-950/50 border border-amber-500/40 p-2.5 rounded-xl">
+       Alle Level- & Boss-Schlösser sind für dich bereits automatisch geöffnet! Schülerdaten werden hier nicht verändert.
+     </p>
+
+     ${inDungeon ? `
+     <div class="space-y-2 pt-1 border-b border-slate-700 pb-3">
+       <div class="text-xs uppercase font-bold text-emerald-300">Aktives Dungeon-Level</div>
+       <button id="cheat-dg-unlock" class="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs">
+         🔓 Alle Tore öffnen, Karte aufdecken & Waffen geben
+       </button>
+       <button id="cheat-dg-win" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold py-2 rounded-xl text-xs">
+         ⭐ Unterlevel sofort mit 5 Sternen abschließen
+       </button>
+     </div>` : ''}
+
+     <div class="space-y-2 pt-1">
+       <div class="text-xs uppercase font-bold text-slate-400">Items, Haustiere & Fortschritt</div>
+       <button id="cheat-rubies" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 rounded-xl text-xs">
+         💎 +1.000 Rubine aufladen
+       </button>
+       <button id="cheat-world-items" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-xl text-xs">
+         🐾 Haustier, Waffen, Medaillen & Tränke für Welt ${wId} freischalten
+       </button>
+       <button id="cheat-all-100" class="w-full bg-purple-700 hover:bg-purple-600 text-white font-bold py-2 rounded-xl text-xs">
+         👑 Alles auf 100 % setzen (Alle 4 Welten, Pets & Meistertitel)
+       </button>
+       <button id="cheat-reset" class="w-full bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-500/40 font-semibold py-2 rounded-xl text-xs mt-2">
+         🔄 Lehrer-Testspielstand auf Null zurücksetzen
+       </button>
+     </div>`
+  );
+
+  if (inDungeon) {
+    document.getElementById('cheat-dg-unlock').onclick = () => {
+      teacherDungeonUnlockAll();
+      closeModal();
+    };
+    document.getElementById('cheat-dg-win').onclick = () => {
+      closeModal();
+      teacherDungeonInstantWin();
+    };
+  }
+
+  document.getElementById('cheat-rubies').onclick = () => {
+    playerState.rubies += 1000;
+    saveState();
+    updateUI();
+    closeModal();
+  };
+
+  document.getElementById('cheat-world-items').onclick = () => {
+    teacherUnlockWorldItems(wId);
+    updateUI();
+    closeModal();
+    openModal(`🐾 Welt ${wId} komplett freigeschaltet!`, renderInventoryModal(wId));
+  };
+
+  document.getElementById('cheat-all-100').onclick = () => {
+    teacherUnlockEverything100();
+    updateUI();
+    if (!document.getElementById('screen-level-detail').classList.contains('hidden')) {
+      openWorldDetail(wId);
+    }
+    closeModal();
+  };
+
+  document.getElementById('cheat-reset').onclick = () => {
+    teacherResetSandbox();
+    updateUI();
+    if (!document.getElementById('screen-level-detail').classList.contains('hidden')) {
+      openWorldDetail(wId);
+    }
+    closeModal();
+  };
+};
+
+// --- SCHÜLER LOGIN ---
+document.getElementById('btn-login-student').onclick = async () => {
+  const errBox = document.getElementById('login-error-box');
+  const user = document.getElementById('login-user').value;
+  const pass = document.getElementById('login-pass').value;
+
+  const student = await authenticateStudent(user, pass);
+  if (!student) {
+    errBox.textContent = '❌ Name oder Zugangscode stimmt nicht. Tipp: Schau im Lehrer-Cockpit nach einem Schüler-Code oder scanne deinen QR-Code!';
+    errBox.classList.remove('hidden');
+    return;
+  }
+
+  errBox.classList.add('hidden');
+  document.getElementById('login-pass').value = '';
+  loadStudentIntoState(student);
+  showScreen('screen-hub');
+  openGradeCampaignModal(true);
+};
+
+// --- LEHRER LOGIN (MULTI-LEHRER & ADMIN) ---
+document.getElementById('btn-login-teacher').onclick = () => {
+  openModal(
+    '👨‍🏫 Lehrer-Cockpit Anmeldung',
+    `<div class="space-y-3">
+       <div>
+         <label class="block text-xs text-slate-400 mb-1">Lehrer-Kennung (Haupt-Admin: <b>admin</b>):</label>
+         <input id="input-teacher-user" type="text" value="admin" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+       </div>
+       <div>
+         <label class="block text-xs text-slate-400 mb-1">Passwort / PIN:</label>
+         <input id="input-teacher-pin" type="password" placeholder="Passwort (Standard: lehrer123)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+       </div>
+       <div id="pin-err" class="hidden text-xs text-rose-400 font-bold">❌ Kennung oder Passwort stimmt nicht!</div>
+       <button id="btn-confirm-teacher" class="w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-2.5 rounded-xl text-white">
+         🚀 Cockpit öffnen
+       </button>
+     </div>`
+  );
+  document.getElementById('btn-confirm-teacher').onclick = async () => {
+    const u = document.getElementById('input-teacher-user').value;
+    const p = document.getElementById('input-teacher-pin').value;
+    const teacher = await authenticateTeacher(u, p);
+    if (!teacher) {
+      document.getElementById('pin-err').classList.remove('hidden');
+      return;
+    }
+    closeModal();
+    renderTeacherDashboard(openModal);
+    showScreen('screen-teacher');
+  };
+};
+
+document.querySelectorAll('#btn-change-teacher-pin').forEach(btn => {
+  btn.onclick = async () => {
+    const me = getActiveTeacher();
+    const np = prompt(`Neues eigenes Passwort für "${me?.username || 'admin'}" festlegen (mind. 4 Zeichen):`);
+    if (np && np.trim().length >= 4) {
+      await changeActiveTeacherPassword(np.trim());
+      alert('✅ Dein Lehrer-Passwort wurde aktualisiert!');
+      renderTeacherDashboard(openModal);
+    }
+  };
+});
+
+// --- EINSTELLUNGEN ---
+document.getElementById('btn-open-settings').onclick = () => {
+  if (isTeacherMode) {
+    openModal(
+      '⚙️ Lehrer-Testmodus aktiv',
+      `<p class="text-xs text-slate-300">Du befindest dich im Lehrer-Testprofil. Nutze oben den gelben Button <b>🛠️ Lehrer-Tools</b> für Cheats oder <b>↩️ Cockpit</b>, um zur Klassenverwaltung zurückzukehren.</p>
+       <button id="btn-logout-teacher-mode" class="w-full bg-emerald-700 hover:bg-emerald-600 font-bold py-2.5 rounded-xl text-white">↩️ Zurück ins Lehrer-Cockpit</button>`
+    );
+    document.getElementById('btn-logout-teacher-mode').onclick = () => {
+      closeModal();
+      clearActiveStudent();
+      showScreen('screen-teacher');
+    };
+    return;
+  }
+
+  openModal(
+    '⚙️ Mein Konto (Name & Passwort)',
+    `<div class="text-xs bg-slate-900/80 border border-slate-700 p-2.5 rounded-xl text-slate-400">
+       Fester Klassen-Planname: <b class="text-white">${playerState.planName || 'Gast'}</b>
+     </div>
+     <div>
+       <label class="block text-xs text-slate-400 mb-1">Mein eigener Spielername:</label>
+       <input id="input-new-name" type="text" value="${playerState.username}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+     </div>
+     <div>
+       <label class="block text-xs text-slate-400 mb-1">Neues eigenes Passwort (optional):</label>
+       <input id="input-new-pass" type="password" placeholder="Neues Passwort (mind. 4 Zeichen)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+     </div>
+     <div id="settings-feedback" class="hidden text-xs font-bold"></div>
+     <button id="btn-save-settings" class="w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-2.5 rounded-xl text-white">Änderungen speichern</button>
+     <button id="btn-logout" class="w-full bg-rose-900/50 hover:bg-rose-800/60 text-rose-300 font-semibold py-2 rounded-xl mt-1">Abmelden</button>`
+  );
+
+  document.getElementById('btn-save-settings').onclick = async () => {
+    if (!activeStudentAccount) return;
+    const newName = document.getElementById('input-new-name').value.trim();
+    const newPass = document.getElementById('input-new-pass').value.trim();
+    const fb = document.getElementById('settings-feedback');
+
+    const res = await updateStudentCredentials(activeStudentAccount.id, newName, newPass);
+    if (!res.ok) {
+      fb.textContent = '❌ ' + res.msg;
+      fb.className = 'text-xs font-bold text-rose-400';
+      fb.classList.remove('hidden');
+      return;
+    }
+
+    loadStudentIntoState(res.student);
+    updateUI();
+    closeModal();
+  };
+
+  document.getElementById('btn-logout').onclick = () => {
+    clearActiveStudent();
+    window.history.replaceState({}, document.title, window.location.pathname);
+    closeModal();
+    showScreen('screen-login');
+  };
+};
+
+document.getElementById('btn-open-character').onclick = () => showScreen('screen-character');
+document.getElementById('hub-avatar').onclick = () => showScreen('screen-character');
+document.getElementById('btn-hub-to-character').onclick = () => showScreen('screen-character');
+document.getElementById('btn-hub-to-worlds').onclick = () => showScreen('screen-worlds');
+
+document.querySelectorAll('.btn-back').forEach(btn => {
+  btn.onclick = () => showScreen(btn.dataset.nav);
+});
+
+// NEU: Direkt darunter einfügen – meldet die aktive Lehrkraft sauber ab!
+document.querySelectorAll('#screen-teacher .btn-back').forEach(btn => {
+  btn.onclick = () => {
+    logoutTeacher();
+    showScreen('screen-login');
+  };
+});
+
+document.getElementById('btn-level-inventory').onclick = () => {
+  const wId = playerState.activeWorldId;
+  openModal(`🎒 Level-Inventar (Welt ${wId})`, renderInventoryModal(wId));
+};
+
+document.getElementById('btn-level-shop').onclick = () => {
+  const wId = playerState.activeWorldId;
+  openShopModal(wId, openModal, updateUI);
+};
+
+document.getElementById('btn-level-gallery').onclick = () => {
+  const wId = playerState.activeWorldId;
+  openModal(`🏅 Medaillen-Galerie (Welt ${wId})`, renderGalleryModal(wId));
+};
+
+initTeacherDashboard(openModal);
+
+const urlParams = new URLSearchParams(window.location.search);
+const qrToken = urlParams.get('qr');
+if (qrToken) {
+  const qrStudent = await authenticateByQrToken(qrToken);
+  if (qrStudent) {
+    loadStudentIntoState(qrStudent);
+    window.history.replaceState({}, document.title, window.location.pathname);
+    // Direkt nach erfolgreichem Schüler-Login (vor oder direkt mit dem Wechsel ins Hub):
+    showScreen('screen-hub');
+    updateUI();
+    await playTitleSplash(`Willkommen in der Physik-Akademie, ${playerState.username}!`, 2200);
+    openGradeCampaignModal(true);
+  } else {
+    const errBox = document.getElementById('login-error-box');
+    errBox.textContent = '⚠️ Dieser QR-Code ist abgelaufen (wurde zurückgesetzt). Bitte nutze deinen neuen QR-Code!';
+    errBox.classList.remove('hidden');
+  }
+}
+
+preloadAllAssets().then(() => updateUI());
+
+setSceneBackground('start');
