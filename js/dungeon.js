@@ -716,6 +716,31 @@ let loopStarted = false;
 let onDungeonFinishCallback = null;
 const keys = {};
 const touchDirs = { up: false, down: false, left: false, right: false };
+
+// Unsichtbarer 360°-Floating-Joystick direkt auf dem Spielfeld
+const touchJoy = {
+  active: false,
+  pointerId: null,
+  startClientX: 0,
+  startClientY: 0,
+  curClientX: 0,
+  curClientY: 0,
+  initialClientX: 0,
+  initialClientY: 0,
+  maxTravelPx: 0,
+  downTime: 0,
+  vx: 0,
+  vy: 0
+};
+
+function resetTouchJoystick() {
+  touchJoy.active = false;
+  touchJoy.pointerId = null;
+  touchJoy.vx = 0;
+  touchJoy.vy = 0;
+  touchJoy.maxTravelPx = 0;
+  touchDirs.up = touchDirs.down = touchDirs.left = touchDirs.right = false;
+}
 let activeQuiz = null;
 let toastTimer = null;
 let tick = 0;
@@ -2452,7 +2477,143 @@ function updateDungeonHUD() {
     `<div class="${c.ok ? 'text-emerald-300' : 'text-amber-400/80'}">${c.ok ? '⭐' : '☆'} ${c.text}</div>`
   ).join('');
 
+  renderQuickDeckHUD();
   drawMinimap();
+}
+
+function renderQuickDeckHUD() {
+  if (!GS) return;
+
+  // 1. Kompakte Herzen-, Mana- & Schild-Anzeige direkt unter dem Spielfeld
+  const statusEl = document.getElementById('dg-quick-status');
+  if (statusEl) {
+    const heartsIcons = '❤️'.repeat(GS.hearts) + '<span class="opacity-30">' + '🖤'.repeat(Math.max(0, GS.maxHearts - GS.hearts)) + '</span>';
+    const manaIcons   = '💧'.repeat(GS.mana)   + '<span class="opacity-30">' + '⚪'.repeat(Math.max(0, GS.maxMana - GS.mana)) + '</span>';
+    const shieldBadge = GS.shieldCharges > 0 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-400/50 text-cyan-200 text-[11px]">🛡️ ${GS.shieldCharges}</span>` : '';
+    const hgBadge     = GS.hourglassActive ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/50 text-amber-200 text-[11px]">⏳ 2× Zeit</span>` : '';
+    statusEl.innerHTML = `
+      <span class="tracking-tight">${heartsIcons}</span>
+      <span class="tracking-tight">${manaIcons}</span>
+      ${shieldBadge}
+      ${hgBadge}
+    `;
+  }
+
+  // 2. Große Waffen- / Artefakt-Umschaltbuttons (bzw. Schlüssel im Boss-Dungeon)
+  const wLabel = document.getElementById('dg-quick-weapons-label');
+  const wCont  = document.getElementById('dg-quick-weapons');
+  if (wCont) {
+    if (GS.isBossDungeon) {
+      if (wLabel) wLabel.textContent = '🗝️ Dungeon-Schlüssel & Karte';
+      wCont.className = 'grid grid-cols-3 gap-1.5';
+      wCont.innerHTML = `
+        <div class="px-2.5 py-2 rounded-xl border bg-slate-900/90 border-slate-700 flex items-center justify-between text-xs">
+          <span class="flex items-center gap-1.5">${spriteImg('key_iron', '🗝️', 'w-4 h-5')}<span>Schlüssel</span></span>
+          <b class="text-amber-300">${GS.ironKeys}×</b>
+        </div>
+        <div class="px-2.5 py-2 rounded-xl border flex items-center justify-between text-xs ${
+          GS.hasBossKey ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'bg-slate-900/60 border-slate-800 text-slate-500'
+        }">
+          <span class="flex items-center gap-1.5">${spriteImg('key_golden', '🔑', 'w-4 h-5')}<span>Boss-Tor</span></span>
+          <b>${GS.hasBossKey ? '✓' : '🔒'}</b>
+        </div>
+        <div class="px-2.5 py-2 rounded-xl border flex items-center justify-between text-xs ${
+          GS.hasMap ? 'bg-violet-500/20 border-violet-400 text-violet-200' : 'bg-slate-900/60 border-slate-800 text-slate-500'
+        }">
+          <span class="flex items-center gap-1.5">${spriteImg('icon_map', '🗺️', 'w-4 h-4')}<span>Karte</span></span>
+          <b>${GS.hasMap ? '✓' : '—'}</b>
+        </div>
+      `;
+    } else {
+      if (wLabel) wLabel.textContent = `⚔️ Waffen wechseln (${GS.inventory.size}/${GS.activeItems.length} gefunden)`;
+      const colsClass = GS.activeItems.length <= 2 ? 'grid-cols-2' : (GS.activeItems.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4');
+      wCont.className = `grid ${colsClass} gap-1.5`;
+
+      wCont.innerHTML = GS.activeItems.map((item) => {
+        const owned = GS.inventory.has(item.id);
+        const isEquipped = owned && GS.equippedWeaponId === item.id;
+        return `
+          <button type="button" data-quick-weapon="${item.id}" ${owned ? '' : 'disabled'}
+            style="touch-action: manipulation;"
+            class="min-h-[48px] px-2.5 py-1.5 rounded-xl border-2 text-left flex items-center gap-2 transition select-none ${
+              isEquipped
+                ? 'bg-amber-500/25 border-amber-400 text-white shadow-[0_0_12px_rgba(251,191,36,0.3)] scale-[1.01]'
+                : owned
+                ? 'bg-emerald-950/50 hover:bg-emerald-900/60 active:bg-emerald-800 border-emerald-500/60 text-emerald-100'
+                : 'bg-slate-900/50 border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
+            }">
+            <span class="shrink-0 ${owned ? '' : 'opacity-30 grayscale'}">${spriteImg(item.sprite, '⚔️', 'w-7 h-7')}</span>
+            <div class="min-w-0 flex-1 leading-tight">
+              <div class="font-extrabold text-xs truncate">${owned ? item.short : '🔒 Truhe'}</div>
+              <div class="text-[10px] truncate ${isEquipped ? 'text-amber-300 font-bold' : 'text-slate-300'}">
+                ${isEquipped ? '✓ Aktiv' : `vs. ${item.targetName}`}
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      wCont.querySelectorAll('[data-quick-weapon]').forEach(btn => {
+        const equipNow = (e) => {
+          e.preventDefault();
+          const wid = btn.dataset.quickWeapon;
+          if (!GS.inventory.has(wid)) return;
+          GS.equippedWeaponId = wid;
+          SoundFX.interact();
+          const wObj = GS.activeItems.find(x => x.id === wid);
+          showToast(`${wObj.name} ausgerüstet (gegen ${wObj.targetName})!`, '⚔️');
+          updateDungeonHUD();
+        };
+        btn.addEventListener('pointerdown', equipNow);
+      });
+    }
+  }
+
+  // 3. Tränke-Schnellgürtel (alle 5 Tränke nebeneinander, große Touch-Fläche)
+  const pCont = document.getElementById('dg-quick-potions');
+  if (pCont) {
+    const wPotions = playerState.worldsData[GS.worldId].potions;
+    const SHORT_NAMES = {
+      potion_heal: 'Heilung',
+      potion_mana: 'Mana',
+      potion_shield: 'Schild',
+      potion_hourglass: 'Sanduhr',
+      potion_scroll: 'Joker'
+    };
+
+    pCont.innerHTML = POTION_CATALOG.map(p => {
+      const count = wPotions[p.id] || 0;
+      const isActiveHg = p.id === 'potion_hourglass' && GS.hourglassActive;
+      const hasStock = count > 0;
+      return `
+        <button type="button" data-quick-potion="${p.id}" ${hasStock ? '' : 'disabled'}
+          title="${p.name}: ${p.effect}"
+          style="touch-action: manipulation;"
+          class="relative min-h-[50px] py-1.5 px-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition select-none ${
+            isActiveHg
+              ? 'bg-amber-500/30 border-amber-400 text-amber-100'
+              : hasStock
+              ? 'bg-slate-800/95 hover:bg-slate-700 active:scale-95 border-slate-600 text-slate-100'
+              : 'bg-slate-900/40 border-slate-800/80 text-slate-600 opacity-45 cursor-not-allowed'
+          }">
+          <span class="${hasStock ? '' : 'grayscale'}">${spriteImg(POTION_SPRITE_MAP[p.id], p.icon, 'w-6 h-6')}</span>
+          <span class="text-[9px] font-bold leading-none truncate max-w-full">${SHORT_NAMES[p.id] || p.name}</span>
+          <span class="absolute -top-1.5 -right-1 px-1.5 py-0.2 rounded-full text-[10px] font-extrabold border ${
+            hasStock ? 'bg-slate-950 text-amber-300 border-amber-400/60' : 'bg-slate-900 text-slate-600 border-slate-800'
+          }">${count}</span>
+        </button>
+      `;
+    }).join('');
+
+    pCont.querySelectorAll('[data-quick-potion]').forEach(btn => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const pid = btn.dataset.quickPotion;
+        if ((wPotions[pid] || 0) <= 0) return;
+        useShopPotionInDungeon(pid);
+      });
+    });
+  }
 }
 
 function useShopPotionInDungeon(potionId) {
@@ -2731,6 +2892,12 @@ function loop() {
     if (keys['ArrowDown'] || keys['KeyS'] || touchDirs.down) dy += 1;
     if (keys['ArrowLeft'] || keys['KeyA'] || touchDirs.left) dx -= 1;
     if (keys['ArrowRight'] || keys['KeyD'] || touchDirs.right) dx += 1;
+
+    // Unsichtbarer 360°-Touch-Joystick überschreibt geschmeidig, sobald gezogen wird!
+    if (touchJoy.active && (Math.abs(touchJoy.vx) > 0.05 || Math.abs(touchJoy.vy) > 0.05)) {
+      dx = touchJoy.vx;
+      dy = touchJoy.vy;
+    }
 
     p.isMoving = Boolean(dx || dy);
     p.movingVerticalOnly = (dx === 0 && dy !== 0);
@@ -3365,6 +3532,33 @@ function renderCanvas() {
       ctx.restore();
     });
   }
+
+  // Dezenter, halbtransparenter Richtungs-Indikator nur während aktivem Finger-Ziehen
+  if (touchJoy.active && touchJoy.maxTravelPx > 9) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      const sx = ((touchJoy.startClientX - rect.left) / rect.width) * canvas.width;
+      const sy = ((touchJoy.startClientY - rect.top) / rect.height) * canvas.height;
+      const cx = ((touchJoy.curClientX - rect.left) / rect.width) * canvas.width;
+      const cy = ((touchJoy.curClientY - rect.top) / rect.height) * canvas.height;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
 }
 
 function drawPrompt(ctx, x, y, text, color) {
@@ -3471,6 +3665,112 @@ function setupControls() {
       copy.onFail?.();
     }
   };
+
+  // --- NEU: UNSICHTBARER FLOATING-JOYSTICK + TAP-TO-ACTION DIREKT AUF DEM SPIELFELD ---
+  const canvasEl = document.getElementById('gameCanvas');
+  if (canvasEl) {
+    const DEADZONE_PX = 8;   // Ab 8px Ziehen läuft der Held los
+    const MAX_RADIUS_PX = 38; // Ab 38px gleitet der Ankerpunkt geschmeidig dem Daumen hinterher!
+
+    canvasEl.addEventListener('pointerdown', (e) => {
+      if (!GS?.active || GS.paused) return;
+      // Auf Touchscreens & Maus-Drag auf dem Spielfeld aktivieren
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (touchJoy.active) return; // Zweiter Finger (z. B. für Waffen/Aktion) stört den Lauf-Daumen nicht!
+
+      e.preventDefault();
+      try { canvasEl.setPointerCapture(e.pointerId); } catch {}
+
+      touchJoy.active = true;
+      touchJoy.pointerId = e.pointerId;
+      touchJoy.startClientX = e.clientX;
+      touchJoy.startClientY = e.clientY;
+      touchJoy.curClientX = e.clientX;
+      touchJoy.curClientY = e.clientY;
+      touchJoy.initialClientX = e.clientX;
+      touchJoy.initialClientY = e.clientY;
+      touchJoy.maxTravelPx = 0;
+      touchJoy.downTime = performance.now();
+      touchJoy.vx = 0;
+      touchJoy.vy = 0;
+    }, { passive: false });
+
+    canvasEl.addEventListener('pointermove', (e) => {
+      if (!touchJoy.active || e.pointerId !== touchJoy.pointerId) return;
+      if (!GS?.active || GS.paused) {
+        resetTouchJoystick();
+        return;
+      }
+      e.preventDefault();
+
+      touchJoy.curClientX = e.clientX;
+      touchJoy.curClientY = e.clientY;
+
+      const totalFromInit = Math.hypot(
+        e.clientX - touchJoy.initialClientX,
+        e.clientY - touchJoy.initialClientY
+      );
+      if (totalFromInit > touchJoy.maxTravelPx) touchJoy.maxTravelPx = totalFromInit;
+
+      let dx = e.clientX - touchJoy.startClientX;
+      let dy = e.clientY - touchJoy.startClientY;
+      let dist = Math.hypot(dx, dy);
+
+      // Floating-Trick: Zieht der Daumen weiter als MAX_RADIUS_PX, wandert der Mittelpunkt mit -> sofortiger Richtungswechsel!
+      if (dist > MAX_RADIUS_PX) {
+        touchJoy.startClientX = e.clientX - (dx / dist) * MAX_RADIUS_PX;
+        touchJoy.startClientY = e.clientY - (dy / dist) * MAX_RADIUS_PX;
+        dx = e.clientX - touchJoy.startClientX;
+        dy = e.clientY - touchJoy.startClientY;
+        dist = MAX_RADIUS_PX;
+      }
+
+      if (dist < DEADZONE_PX) {
+        touchJoy.vx = 0;
+        touchJoy.vy = 0;
+        touchDirs.up = touchDirs.down = touchDirs.left = touchDirs.right = false;
+      } else {
+        touchJoy.vx = dx / dist;
+        touchJoy.vy = dy / dist;
+        // Für Haustür- & Zelteingang-Erkennung Richtungssignale synchron halten:
+        touchDirs.up    = touchJoy.vy < -0.45;
+        touchDirs.down  = touchJoy.vy >  0.45;
+        touchDirs.left  = touchJoy.vx < -0.45;
+        touchDirs.right = touchJoy.vx >  0.45;
+      }
+    }, { passive: false });
+
+    const endCanvasTouch = (e) => {
+      if (!touchJoy.active || e.pointerId !== touchJoy.pointerId) return;
+      const wasQuickTap = touchJoy.maxTravelPx < 10 && (performance.now() - touchJoy.downTime) < 280;
+      resetTouchJoystick();
+      // Kurzes Tippen direkt aufs Spielfeld -> sofort Angreifen / Truhe öffnen / Sprechen!
+      if (wasQuickTap && GS?.active && !GS.paused) {
+        performAction();
+      }
+    };
+
+    canvasEl.addEventListener('pointerup', endCanvasTouch);
+    canvasEl.addEventListener('pointercancel', () => resetTouchJoystick());
+  }
+
+  // Neuer schneller AKTION-Button direkt im Kampf-Deck unter dem Spielfeld (Multi-Touch-fähig!)
+  const quickActBtn = document.getElementById('btnQuickAction');
+  if (quickActBtn) {
+    quickActBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      performAction();
+    });
+  }
+
+  // Optionaler Schalter zum Ein-/Ausblenden des alten Steuerkreuzes
+  const toggleDpadBtn = document.getElementById('btn-toggle-classic-dpad');
+  if (toggleDpadBtn) {
+    toggleDpadBtn.onclick = () => {
+      document.getElementById('classic-dpad-box')?.classList.toggle('hidden');
+    };
+  }
+
 }
 
 export function isDungeonRunning() { return Boolean(GS && GS.active); }
