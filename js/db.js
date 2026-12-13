@@ -68,15 +68,22 @@ export function createInitialProgress(defaultGrade = 7) {
   };
 }
 
-// ================= SUPABASE REST-HELFER (OHNE EXTERNE PAKETE) =================
+let cloudAlertShown = false;
+
 async function sbRequest(path, { method = 'GET', body = null, prefer = 'return=representation' } = {}) {
   if (!isCloudEnabled()) return null;
-  const baseUrl = SUPABASE_CONFIG.url.replace(/\/+$/, '');
+  // Schneidet versehentliches /rest/v1 oder Schrägstriche am Ende automatisch sauber ab!
+  const baseUrl = SUPABASE_CONFIG.url.trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
+  const key = SUPABASE_CONFIG.anonKey.trim();
+
   const headers = {
-    apikey: SUPABASE_CONFIG.anonKey,
-    Authorization: `Bearer ${SUPABASE_CONFIG.anonKey}`,
+    apikey: key,
     'Content-Type': 'application/json'
   };
+  // Nur klassische JWT-Keys (beginnen mit eyJ) brauchen zusätzlich den Bearer-Header!
+  if (key.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${key}`;
+  }
   if (prefer) headers.Prefer = prefer;
 
   try {
@@ -86,14 +93,23 @@ async function sbRequest(path, { method = 'GET', body = null, prefer = 'return=r
       body: body ? JSON.stringify(body) : undefined
     });
     if (!res.ok) {
-      console.warn('[Cloud-DB] Supabase Antwort:', res.status, await res.text());
+      const errText = await res.text();
+      console.error('[Cloud-DB Fehler]', res.status, errText);
+      if (!cloudAlertShown) {
+        cloudAlertShown = true;
+        alert(`⚠️ Supabase Cloud-Fehler (${res.status}):\n${errText}\n\nBitte prüfe anonKey und Policies!`);
+      }
       return null;
     }
     if (res.status === 204) return true;
     const text = await res.text();
     return text ? JSON.parse(text) : true;
   } catch (err) {
-    console.warn('[Cloud-DB] Offline-Fallback aktiv:', err);
+    console.error('[Cloud-DB Netzwerkfehler]', err);
+    if (!cloudAlertShown) {
+      cloudAlertShown = true;
+      alert(`⚠️ Netzwerkfehler zu Supabase:\n${err.message}\n\nPrüfe die URL in SUPABASE_CONFIG!`);
+    }
     return null;
   }
 }
