@@ -151,6 +151,21 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
   const wData = playerState.worldsData[worldId];
   const content = WORLD_CONTENT[worldId];
 
+  // Wiederverwendbare, immer sichtbare Rubin-Kontostands-Leiste für alle Shop-Ansichten
+  function buildRubyBalanceBar(subtitle = 'Dein Guthaben') {
+    const rIcon = spriteImg('icon_ruby', '💎', 'w-5 h-5 inline-block shrink-0');
+    return `
+      <div class="sticky top-0 z-10 flex items-center justify-between gap-2 bg-slate-950/95 backdrop-blur px-3.5 py-2 rounded-xl border border-rose-500/50 shadow-md">
+        <span class="text-xs font-bold text-slate-300">${subtitle}</span>
+        <div class="flex items-center gap-1.5 font-extrabold text-rose-400 text-sm sm:text-base tabular-nums">
+          ${rIcon}
+          <span>${playerState.rubies}</span>
+          <span class="text-xs font-semibold text-rose-300/80">Rubine</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderMainShop(feedbackBanner = '') {
     const remainingPity = Math.max(1, PITY_LIMIT - wData.pityCount);
     const rubyIcon = spriteImg('icon_ruby', '💎', 'w-4 h-4 inline-block shrink-0');
@@ -191,7 +206,8 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
     const canGamble = playerState.rubies >= GAMBLE_COST;
 
     const html = `
-      <div class="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+      <div class="space-y-3.5 max-h-[75vh] overflow-y-auto pr-1">
+        ${buildRubyBalanceBar('Aktueller Kontostand')}
         ${feedbackBanner}
 
         <div class="bg-gradient-to-br from-amber-900/40 via-purple-900/30 to-slate-900 border border-amber-500/50 p-4 rounded-2xl space-y-3">
@@ -205,7 +221,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
                   Hauptpreis: ${content.pet.name}
                 </span>
                 <h4 class="font-extrabold text-base mt-1">Goldene Wissens-Truhe</h4>
-                <p class="text-xs text-slate-300">Setze <b>${GAMBLE_COST} Rubine</b> & löse eine Fachfrage aus Welt ${worldId}!</p>
+                <p class="text-xs text-slate-300">Setze <b>${rubyIcon} ${GAMBLE_COST} Rubine</b> & löse eine Fachfrage aus Welt ${worldId}!</p>
               </div>
             </div>
             ${spriteImg('chest_gold', '🧰', 'w-14 h-12 shrink-0 drop-shadow-lg hidden sm:block')}
@@ -222,14 +238,16 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
               <span class="inline-flex items-center gap-1">${spriteImg('icon_scroll', '✨', 'w-4 h-4')} <b>8%</b> Weisheits-Rolle</span>
               <span class="inline-flex items-center gap-1">${spriteImg('icon_potion_heal', '🧪', 'w-4 h-4')} <b>37%</b> Trank / Uhr</span>
             </div>
-            <div class="text-slate-400 pt-0.5">💡 Tipp: Permanente Ausrüstung gibt es auch direkt für <b>200 💎</b> bei der Schmiedin im Händlerzelt!</div>
+            <div class="text-slate-400 pt-0.5">💡 Tipp: Permanente Ausrüstung gibt es auch direkt für <b>${rubyIcon} 200</b> bei Meisterschmied Gorin im Händlerzelt!</div>
           </div>
 
-          <button id="btn-start-gamble" class="w-full py-2.5 rounded-xl font-extrabold text-sm transition shadow-lg flex items-center justify-center gap-2 ${
+          <button id="btn-start-gamble" class="w-full py-2.5 rounded-xl font-extrabold text-xs sm:text-sm transition shadow-lg flex items-center justify-center gap-2 ${
             canGamble ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
           }">
             ${spriteImg('chest_gold', '🧰', 'w-5 h-5')}
-            <span>Für ${GAMBLE_COST} Rubine öffnen & Frage starten</span>
+            <span>Für</span>
+            <span class="inline-flex items-center gap-1">${rubyIcon}<span>${GAMBLE_COST}</span></span>
+            <span>öffnen & Frage starten</span>
           </button>
         </div>
 
@@ -252,7 +270,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
         renderMainShop(
           `<div class="bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 p-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
              ${spriteImg(POTION_SPRITE_MAP[potion.id], potion.icon, 'w-5 h-5')}
-             <span>1x ${potion.name} gekauft und in deinen Rucksack gelegt!</span>
+             <span>1x ${potion.name} gekauft! (Restguthaben: ${playerState.rubies} Rubine)</span>
            </div>`
         );
       };
@@ -283,7 +301,8 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
 
     openModalFn(
       `❓ Prüfungsfrage (Welt ${worldId})`,
-      `<div class="space-y-4">
+      `<div class="space-y-3.5">
+        ${buildRubyBalanceBar(`Einsatz (-${GAMBLE_COST}) abgezogen`)}
         <div class="flex items-center gap-3 bg-amber-500/10 border border-amber-500/40 p-3 rounded-xl text-xs text-amber-200">
           ${spriteImg('chest_gold', '🧰', 'w-10 h-9 shrink-0')}
           <span><b>Goldenes Schloss:</b> Beantworte die Frage richtig, um die Goldtruhe zu öffnen!</span>
@@ -391,7 +410,6 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
           animConfig = dup.anim; rewardCard = dup.card;
         }
       } else if (roll < 63) {
-        // EXAKT 8% CHANCE: Seltene Schriftrolle der Weisheit (110 Rubine Wert!)
         const scrollDef = POTION_CATALOG.find(p => p.id === 'potion_scroll');
         addPotion(worldId, 'potion_scroll', 1);
         animConfig = {
@@ -410,7 +428,6 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
           'border-amber-400 bg-amber-500/20'
         );
       } else {
-        // 37% CHANCE: Normale Tränke & Chronos-Sanduhr (ohne die 110-Rubine-Schriftrolle)
         const standardPotions = POTION_CATALOG.filter(p => p.id !== 'potion_scroll');
         const pot = standardPotions[Math.floor(Math.random() * standardPotions.length)];
         addPotion(worldId, pot.id, 1);
@@ -440,7 +457,8 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
       onComplete: () => {
         openModalFn(
           `🎁 Truhen-Ergebnis (Welt ${worldId})`,
-          `<div class="space-y-4">
+          `<div class="space-y-3.5">
+            ${buildRubyBalanceBar('Neuer Kontostand')}
             ${resultHeadline}
             ${rewardCard}
             <div class="bg-slate-900/90 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">

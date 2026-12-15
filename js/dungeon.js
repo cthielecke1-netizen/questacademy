@@ -283,7 +283,7 @@ function buildTentInteriorRoom() {
     npcs: [
       { kind: 'green',  sprite: 'npc_alchemist',  label: '🧪 Tränke',     x: 3 * 32 + 4,  y: 3 * 32 + 24, talkX: 3 * 32 + 4,  talkY: 5 * 32 + 8 },
       { kind: 'orange', sprite: 'npc_chronos',    label: '⏳ Raritäten',  x: 6 * 32 + 16, y: 3 * 32 + 24, talkX: 6 * 32 + 16, talkY: 5 * 32 + 8 },
-      { kind: 'blue',   sprite: 'npc_blacksmith', label: '🛡️ Ausrüstung', x: 9 * 32 + 28, y: 3 * 32 + 24, talkX: 9 * 32 + 28, talkY: 5 * 32 + 8 }
+      { kind: 'blue',   sprite: 'npc_blacksmith', label: '🛡️ Ausrüstung', x: 9 * 32 + 16, y: 3 * 32 + 24, talkX: 9 * 32 + 20, talkY: 5 * 32 + 8 }
     ]
   };
 }
@@ -2485,15 +2485,17 @@ function renderQuickDeckHUD() {
   if (!GS) return;
 
   // 1. Kompakte Herzen-, Mana- & Schild-Anzeige direkt unter dem Spielfeld
-  const statusEl = document.getElementById('dg-quick-status');
+ const statusEl = document.getElementById('dg-quick-status');
   if (statusEl) {
     const heartsIcons = '❤️'.repeat(GS.hearts) + '<span class="opacity-30">' + '🖤'.repeat(Math.max(0, GS.maxHearts - GS.hearts)) + '</span>';
     const manaIcons   = '💧'.repeat(GS.mana)   + '<span class="opacity-30">' + '⚪'.repeat(Math.max(0, GS.maxMana - GS.mana)) + '</span>';
+    const rubyBadge   = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-rose-500/50 text-rose-300 text-xs font-extrabold">${spriteImg('icon_ruby', '💎', 'w-3.5 h-3.5 inline-block')}<span>${playerState.rubies}</span></span>`;
     const shieldBadge = GS.shieldCharges > 0 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-400/50 text-cyan-200 text-[11px]">🛡️ ${GS.shieldCharges}</span>` : '';
     const hgBadge     = GS.hourglassActive ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/50 text-amber-200 text-[11px]">⏳ 2× Zeit</span>` : '';
     statusEl.innerHTML = `
       <span class="tracking-tight">${heartsIcons}</span>
       <span class="tracking-tight">${manaIcons}</span>
+      ${rubyBadge}
       ${shieldBadge}
       ${hgBadge}
     `;
@@ -3563,17 +3565,27 @@ function renderCanvas() {
 
 function drawPrompt(ctx, x, y, text, color) {
   ctx.save();
-  ctx.font = 'bold 10px Inter, sans-serif';
-  const w = ctx.measureText(text).width + 12;
-  const bx = Math.max(4, Math.min(416 - w - 4, x - w / 2));
-  const by = Math.max(4, y - 15);
+  // Unsichtbare Emoji-Varianten-Selektoren (FE0F) entfernen -> verhindert den iOS-Safari-Versatz im Canvas!
+  const cleanText = String(text || '').replace(/\uFE0F/g, '');
+  ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Inter", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+
+  const padX = 6;
+  const textW = Math.ceil(ctx.measureText(cleanText).width);
+  const w = textW + padX * 2;
+  const h = 16;
+  const bx = Math.round(Math.max(4, Math.min(416 - w - 4, x - w / 2)));
+  const by = Math.round(Math.max(4, y - h));
+
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-  ctx.fillRect(bx, by, w, 15);
+  ctx.fillRect(bx, by, w, h);
   ctx.strokeStyle = color;
-  ctx.strokeRect(bx, by, w, 15);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+
   ctx.fillStyle = color;
-  ctx.textAlign = 'center';
-  ctx.fillText(text, bx + w / 2, by + 11);
+  ctx.fillText(cleanText, bx + padX, by + Math.round(h / 2) + 0.5);
   ctx.restore();
 }
 

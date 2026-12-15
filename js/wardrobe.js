@@ -288,9 +288,10 @@ export function renderWardrobeScreen(onStateChange) {
   mount.innerHTML = `
     <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div class="lg:col-span-5 bg-slate-900/85 backdrop-blur-md border border-slate-700/90 rounded-3xl p-5 text-center shadow-2xl space-y-4">
-        <div class="flex items-center justify-between text-xs text-slate-400 font-bold px-1">
-          <span>⭐ ${stats.totalStars} Sterne</span>
-          <span>🏆 ${stats.totalMedals} Trophäen</span>
+        <div class="flex items-center justify-between text-xs text-slate-300 font-bold px-1">
+          <span>⭐ ${stats.totalStars}</span>
+          <span class="inline-flex items-center gap-1 text-rose-400 font-extrabold">${spriteImg('icon_ruby', '💎', 'w-4 h-4 inline-block')} ${playerState.rubies}</span>
+          <span>🏆 ${stats.totalMedals}</span>
         </div>
 
         <div class="relative mx-auto w-56 h-56 rounded-2xl bg-gradient-to-b from-indigo-950/90 via-slate-900 to-slate-950 border-2 border-indigo-500/40 shadow-inner flex items-center justify-center overflow-hidden">

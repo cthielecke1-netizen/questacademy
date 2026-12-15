@@ -75,35 +75,38 @@
   <div id="app-bg-layer" class="bg-pan-anim"></div>
   <div id="app-bg-overlay"></div>
 <!-- ================= GLOBALE TOP-BAR ================= -->
-  <header id="top-bar" class="hidden bg-slate-800/95 backdrop-blur border-b border-slate-700 px-4 py-2.5 sticky top-0 z-40">
-    <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
-      <!-- Links: Klickbarer Charakter + Rang -->
-      <button id="btn-open-character" class="flex items-center gap-3 bg-slate-700/60 hover:bg-slate-700 px-3 py-1.5 rounded-xl border border-slate-600 transition">
-        <div id="topbar-avatar" class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center text-xl shadow overflow-hidden">🧙‍♂️</div>
-        <div class="text-left">
-          <div id="topbar-name" class="font-bold text-sm leading-tight">Schüler</div>
-          <div id="topbar-title" class="text-xs text-amber-400 font-medium">Rang 1 • Neuling</div>
+  <!-- ================= GLOBALE TOP-BAR ================= -->
+  <header id="top-bar" class="hidden bg-slate-800/95 backdrop-blur border-b border-slate-700 px-2.5 sm:px-4 py-2 sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- Links: Klickbarer Charakter + Rang (kompakt auf Mobilgeräten) -->
+      <button id="btn-open-character" class="flex items-center gap-2 sm:gap-3 bg-slate-700/60 hover:bg-slate-700 px-2.5 py-1.5 rounded-xl border border-slate-600 transition min-w-0 max-w-[48%] sm:max-w-none">
+        <div id="topbar-avatar" class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-indigo-600 flex items-center justify-center text-lg sm:text-xl shadow overflow-hidden shrink-0">🧙‍♂️</div>
+        <div class="text-left min-w-0">
+          <div id="topbar-name" class="font-bold text-xs sm:text-sm leading-tight truncate">Schüler</div>
+          <div id="topbar-title" class="text-[10px] sm:text-xs text-amber-400 font-medium truncate">Rang 1 • Neuling</div>
         </div>
       </button>
 
-      <!-- Rechts: Lehrer-Tools (nur im Testmodus), Rubine, Ton & Einstellungen (jeweils exakt 1x!) -->
-      <div class="flex items-center gap-2">
-        <button id="btn-teacher-tools" class="hidden bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-3 py-1.5 rounded-xl text-xs shadow">
-          🛠️ Lehrer-Tools
-        </button>
-        <button id="btn-back-to-cockpit" class="hidden bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-xl text-xs border border-emerald-500/50">
-          ↩️ Cockpit
-        </button>
-
-        <div class="flex items-center gap-2 bg-slate-950/90 px-3.5 py-1.5 rounded-xl border border-rose-500/40">
-          <span id="topbar-ruby-icon">💎</span>
-          <span id="topbar-rubies" class="font-extrabold text-rose-400 text-sm">0</span>
+      <!-- Rechts: Immer sichtbare Rubin-Anzeige (mit Rubin-Symbol!) + Aktions-Buttons -->
+      <div class="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 ml-auto">
+        <!-- RUBIN-KONTOSTAND: shrink-0 + fester Rubin daneben, niemals abgeschnitten! -->
+        <div class="flex items-center gap-1.5 bg-slate-950/95 px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-rose-500/50 shadow-inner shrink-0" title="Dein aktueller Rubin-Kontostand">
+          <span class="text-sm leading-none select-none">💎</span>
+          <span id="topbar-ruby-icon" class="hidden"></span>
+          <span id="topbar-rubies" class="font-extrabold text-rose-400 text-xs sm:text-sm tabular-nums">0</span>
         </div>
 
-        <button id="btn-sound-toggle" class="w-9 h-9 flex items-center justify-center bg-slate-700/60 hover:bg-slate-700 rounded-xl border border-slate-600 text-base transition" title="Ton an/aus">
+        <button id="btn-teacher-tools" class="hidden bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs shadow shrink-0">
+          🛠️ <span class="hidden sm:inline">Lehrer-</span>Tools
+        </button>
+        <button id="btn-back-to-cockpit" class="hidden bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs border border-emerald-500/50 shrink-0">
+          ↩️ <span class="hidden sm:inline">Cockpit</span>
+        </button>
+
+        <button id="btn-sound-toggle" class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center bg-slate-700/60 hover:bg-slate-700 rounded-xl border border-slate-600 text-sm sm:text-base transition shrink-0" title="Ton an/aus">
           🔊
         </button>
-        <button id="btn-open-settings" class="w-9 h-9 flex items-center justify-center bg-slate-700/60 hover:bg-slate-700 rounded-xl border border-slate-600 text-base transition" title="Konto & Einstellungen">
+        <button id="btn-open-settings" class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center bg-slate-700/60 hover:bg-slate-700 rounded-xl border border-slate-600 text-sm sm:text-base transition shrink-0" title="Konto & Einstellungen">
           ⚙️
         </button>
       </div>
@@ -545,6 +548,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=4"></script>
+  <script type="module" src="./js/app.js?v=5"></script>
 </body>
 </html>
