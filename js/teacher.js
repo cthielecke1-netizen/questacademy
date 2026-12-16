@@ -16,6 +16,8 @@ import {
   resetStudentAccess
 } from './db.js';
 
+import { preloadAllAssets, spriteImg } from './sprites.js';
+
 let selectedClassId = null;
 let selectedGradeView = 'auto'; // '7' | '9' | 'both' | 'auto'
 
@@ -177,6 +179,7 @@ export function initTeacherDashboard(openModalFn) {
 }
 
 export function renderTeacherDashboard(openModalFn) {
+  awaitpreloadAllAssets();
   ensureCockpitUpgrades(openModalFn);
 
   const me = getActiveTeacher();
@@ -297,10 +300,10 @@ export function renderTeacherDashboard(openModalFn) {
     const nameChanged = stu.displayName !== stu.planName;
 
     const rankCellHtml = viewMode === 'both'
-      ? `<div class="font-semibold text-emerald-300">Kl. 7: ⭐ ${s7.totalStars}/100 • 💎 ${s7.rubies}</div>
-         <div class="font-semibold text-cyan-300 mt-0.5">Kl. 9: ⭐ ${s9.totalStars}/100 • 💎 ${s9.rubies}</div>`
+      ? `<div class="font-semibold text-emerald-300">Kl. 7: ⭐ ${s7.totalStars}/100 • ♦️ ${s7.rubies}</div>
+         <div class="font-semibold text-cyan-300 mt-0.5">Kl. 9: ⭐ ${s9.totalStars}/100 • ♦️ ${s9.rubies}</div>`
       : `<div class="font-semibold text-amber-400">${rank} (Kl. ${viewMode})</div>
-         <div class="text-slate-400">💎 ${cur.rubies} • ⭐ ${cur.totalStars}/100</div>`;
+         <div class="text-slate-400">♦️ ${cur.rubies} • ⭐ ${cur.totalStars}/100</div>`;
 
     const progressCellHtml = viewMode === 'both'
       ? `<div class="space-y-1.5">

@@ -109,8 +109,8 @@ const WORLD_BIOME_META = {
 
 const MARKET_STALL_TYPES = {
   green:  { id: 'green',  sprite: 'npc_alchemist',  name: 'Alchemistin Lyra',        desc: 'Heil-, Mana- & Schutztränke (+25 % Expeditions-Preis)' },
-  orange: { id: 'orange', sprite: 'npc_chronos',    name: 'Zeitgelehrter Chronos',   desc: 'Sanduhren, Schriftrollen & warme Rast (8 💎)' },
-  blue:   { id: 'blue',   sprite: 'npc_blacksmith', name: 'Meisterschmied Gorin',    desc: 'Permanente Welt-Ausrüstung (je 200 💎 Direktkauf)' }
+  orange: { id: 'orange', sprite: 'npc_chronos',    name: 'Zeitgelehrter Chronos',   desc: 'Sanduhren, Schriftrollen & warme Rast (8 ♦️)' },
+  blue:   { id: 'blue',   sprite: 'npc_blacksmith', name: 'Meisterschmied Gorin',    desc: 'Permanente Welt-Ausrüstung (je 200 ♦️ Direktkauf)' }
 };
 
 const ENEMY_DEFS = {
@@ -1083,7 +1083,7 @@ function openMarketStallModal(stallKind) {
   overlay.className = 'fixed inset-0 z-[75] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4';
 
   function renderStallContent(bannerMsg = '') {
-    const rubyIcon = spriteImg('icon_ruby', '💎', 'w-4 h-4 inline-block shrink-0');
+    const rubyIcon = spriteImg('icon_ruby', '♦️', 'w-4 h-4 inline-block shrink-0');
     let itemsHtml = '';
 
     if (stallKind === 'green') {
@@ -1278,7 +1278,7 @@ function openCartographerModal(room) {
   SoundFX.interact();
 
   const price = room.mapNpc?.price || 12;
-  const rubyIcon = spriteImg('icon_ruby', '💎', 'w-4 h-4 inline-block');
+  const rubyIcon = spriteImg('icon_ruby', '♦️', 'w-4 h-4 inline-block');
   const overlay = document.createElement('div');
   overlay.id = 'level-market-overlay';
   overlay.className = 'fixed inset-0 z-[75] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4';
@@ -1357,21 +1357,27 @@ function openCartographerModal(room) {
 
 /* ================= 7. QUIZ-MODAL INKL. LIVE-SANDUHR-BUTTON BEIM BOSS ================= */
 let quizTimerInterval = null;
+let quizUnlockInterval = null;
+const QUIZ_ANSWER_COOLDOWN_SEC = 5;
 
 function clearQuizTimer() {
   if (quizTimerInterval) {
     clearInterval(quizTimerInterval);
     quizTimerInterval = null;
   }
+  if (quizUnlockInterval) {
+    clearInterval(quizUnlockInterval);
+    quizUnlockInterval = null;
+  }
 }
 
 function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0, bossPhaseLabel = '', lockCancel = false, onSuccess, onFail, onCancel }) {
   clearQuizTimer();
+  if (typeof resetTouchJoystick === 'function') resetTouchJoystick();
   GS.paused = true;
   MusicEngine.setDucked(true);
   SoundFX.interact();
 
-  // Falls der Spieler diese Frage vorher mit "Zurückziehen" abgebrochen hat -> EXAKT dieselbe Frage wieder laden!
   let qObj;
   if (lockKey && GS.lockedQuestions?.[lockKey]) {
     qObj = GS.lockedQuestions[lockKey];
@@ -1381,7 +1387,18 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
   }
   const opts = shuffle(qObj.options.map((t, i) => ({ text: t, isCorrect: i === qObj.correct })));
 
-  activeQuiz = { qObj, opts, lockKey, answered: false, hintUsed: false, wasCorrect: false, onSuccess, onFail, onCancel };
+  activeQuiz = {
+    qObj,
+    opts,
+    lockKey,
+    answered: false,
+    inputLocked: true, // 5 Sekunden Antwortsperre gegen versehentliche Angriffs-Taps!
+    hintUsed: false,
+    wasCorrect: false,
+    onSuccess,
+    onFail,
+    onCancel
+  };
 
   const ic = document.getElementById('quizIconCanvas').getContext('2d');
   ic.imageSmoothingEnabled = false;
@@ -1402,13 +1419,53 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
 
   const cont = document.getElementById('quizOptionsContainer');
   cont.innerHTML = '';
+
+  // Sichtbarer 5-Sekunden-Leseschutz über den Antworten
+  const lockNotice = document.createElement('div');
+  lockNotice.id = 'quizCooldownNotice';
+  lockNotice.className = 'bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between';
+  lockNotice.innerHTML = `<span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span><span id="quizCooldownSec" class="font-mono text-amber-300">${QUIZ_ANSWER_COOLDOWN_SEC}s</span>`;
+  cont.appendChild(lockNotice);
+
+  const optionBtns = [];
   ['A', 'B', 'C', 'D'].forEach((letter, idx) => {
     const b = document.createElement('button');
-    b.className = 'quiz-option w-full p-3 flex items-start gap-3 text-xs sm:text-sm text-slate-100';
+    b.disabled = true;
+    b.className = 'quiz-option w-full p-3 flex items-start gap-3 text-xs sm:text-sm text-slate-100 opacity-50 cursor-not-allowed';
     b.innerHTML = `<span class="font-pixel text-[10px] px-2 py-1 rounded bg-slate-800 border border-slate-600 text-amber-300">${letter}</span><span>${opts[idx].text}</span>`;
-    b.onclick = () => answerQuiz(idx, false);
+    b.onclick = () => {
+      if (!activeQuiz || activeQuiz.inputLocked) return;
+      answerQuiz(idx, false);
+    };
     cont.appendChild(b);
+    optionBtns.push(b);
   });
+
+  // 5-Sekunden-Countdown zum Freischalten der Antwort-Buttons
+  let unlockRemainingMs = QUIZ_ANSWER_COOLDOWN_SEC * 1000;
+  quizUnlockInterval = setInterval(() => {
+    if (!activeQuiz || activeQuiz.answered) {
+      clearInterval(quizUnlockInterval);
+      quizUnlockInterval = null;
+      return;
+    }
+    unlockRemainingMs -= 200;
+    const secEl = document.getElementById('quizCooldownSec');
+    if (unlockRemainingMs > 0) {
+      if (secEl) secEl.textContent = `${Math.ceil(unlockRemainingMs / 1000)}s`;
+    } else {
+      clearInterval(quizUnlockInterval);
+      quizUnlockInterval = null;
+      activeQuiz.inputLocked = false;
+      lockNotice.remove();
+      optionBtns.forEach(b => {
+        if (!b.classList.contains('eliminated') && !activeQuiz.answered) {
+          b.disabled = false;
+          b.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+      });
+    }
+  }, 200);
 
   const timerBox = document.getElementById('quizTimerBox');
   const timerText = document.getElementById('quizTimerText');
@@ -1417,7 +1474,6 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
 
   if (timeLimitSec > 0 && timerBox) {
     timerBox.classList.remove('hidden');
-    // In openDungeonQuiz:
     const coonBonusSec = GS.activePetId === 'pet_griffin' ? 15 : 0;
     const baseTimeSec = (GS.isBossDungeon ? 30 : 45) + coonBonusSec;
     let remainingMs = timeLimitSec * 1000;
@@ -1428,7 +1484,6 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
       const pct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
       const hgCount = playerState.worldsData[GS.worldId].potions.potion_hourglass || 0;
 
-      // Falls noch keine Sanduhr aktiv ist, aber man eine im Rucksack hat: Direkt im Boss-/Endgegner-Quiz anklickbar!
       if (!GS.hourglassActive && hgCount > 0) {
         phaseBadge.innerHTML = `${bossPhaseLabel} <button id="btn-quiz-hourglass" class="ml-2 px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-sans font-bold text-[10px]">⏳ Zeit verdoppeln (${hgCount}x)</button>`;
         const qHgBtn = document.getElementById('btn-quiz-hourglass');
@@ -1437,8 +1492,8 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
             e.stopPropagation();
             if (consumePotion(GS.worldId, 'potion_hourglass')) {
               GS.hourglassActive = true;
-              remainingMs += baseTimeSec * 1000; // Sofort +45s (Unterlevel) bzw. +30s (Dungeon) drauf!
-              totalMs = baseTimeSec * 2 * 1000;  // 90s bzw. 60s Gesamtbalken
+              remainingMs += baseTimeSec * 1000;
+              totalMs = baseTimeSec * 2 * 1000;
               SoundFX.secret();
               updateDungeonHUD();
               renderTimer();
@@ -1449,15 +1504,16 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
         phaseBadge.textContent = bossPhaseLabel || '⚔️ BOSS-PRÜFUNG';
       }
 
-      const bonusTag = GS.hourglassActive ? ` (⏳ ${baseTimeSec * 2}s-Modus aktiv!)` : '';
-      timerText.textContent = `⏱️ ${sec}s${bonusTag}`;
+      const waitTag = activeQuiz?.inputLocked ? ' (pausiert während Lesezeit)' : '';
+      const bonusTag = GS.hourglassActive ? ` (⏳ ${baseTimeSec * 2}s-Modus!)` : '';
+      timerText.textContent = `⏱️ ${sec}s${bonusTag}${waitTag}`;
       timerBar.style.width = `${pct}%`;
-      if (sec <= 10) {
+      if (sec <= 10 && !activeQuiz?.inputLocked) {
         timerBar.className = 'bg-rose-500 h-full transition-all duration-150';
-        timerText.className = 'text-rose-400 font-mono text-sm animate-pulse';
+        timerText.className = 'text-rose-400 font-mono text-xs sm:text-sm animate-pulse';
       } else {
         timerBar.className = 'bg-amber-400 h-full transition-all duration-150';
-        timerText.className = 'text-amber-300 font-mono text-sm';
+        timerText.className = 'text-amber-300 font-mono text-xs sm:text-sm';
       }
     };
 
@@ -1465,6 +1521,11 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
     quizTimerInterval = setInterval(() => {
       if (!activeQuiz || activeQuiz.answered) {
         clearQuizTimer();
+        return;
+      }
+      // Fairer Schutz: Boss-Uhr läuft erst los, wenn die 5s Antwortsperre vorbei sind!
+      if (activeQuiz.inputLocked) {
+        renderTimer();
         return;
       }
       remainingMs -= 200;
@@ -1528,6 +1589,8 @@ function refreshQuizHeader() {
 }
 
 function useScrollInQuiz() {
+  if (!timedOut && activeQuiz.inputLocked) return;
+  document.getElementById('quizCooldownNotice')?.remove();
   if (!GS || !activeQuiz || activeQuiz.answered || GS.scrollUsedInRun) return;
   const scrollCount = playerState.worldsData[GS.worldId]?.potions?.potion_scroll || 0;
   if (scrollCount <= 0) return;
@@ -1536,6 +1599,8 @@ function useScrollInQuiz() {
 
   // Timer sofort stoppen & 1x-pro-Unterlevel-Limit markieren!
   clearQuizTimer();
+  activeQuiz.inputLocked = false;
+  document.getElementById('quizCooldownNotice')?.remove();
   GS.scrollUsedInRun = true;
   activeQuiz.answered = true;
   activeQuiz.wasCorrect = true; // Gilt als richtig gelöst (kein Fehler, kein Mana-Abzug -> 5 Sterne gerettet!)
@@ -2489,7 +2554,7 @@ function renderQuickDeckHUD() {
   if (statusEl) {
     const heartsIcons = '❤️'.repeat(GS.hearts) + '<span class="opacity-30">' + '🖤'.repeat(Math.max(0, GS.maxHearts - GS.hearts)) + '</span>';
     const manaIcons   = '💧'.repeat(GS.mana)   + '<span class="opacity-30">' + '⚪'.repeat(Math.max(0, GS.maxMana - GS.mana)) + '</span>';
-    const rubyBadge   = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-rose-500/50 text-rose-300 text-xs font-extrabold">${spriteImg('icon_ruby', '💎', 'w-3.5 h-3.5 inline-block')}<span>${playerState.rubies}</span></span>`;
+    const rubyBadge   = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-rose-500/50 text-rose-300 text-xs font-extrabold">${spriteImg('icon_ruby', '♦️', 'w-3.5 h-3.5 inline-block')}<span>${playerState.rubies}</span></span>`;
     const shieldBadge = GS.shieldCharges > 0 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-400/50 text-cyan-200 text-[11px]">🛡️ ${GS.shieldCharges}</span>` : '';
     const hgBadge     = GS.hourglassActive ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/50 text-amber-200 text-[11px]">⏳ 2× Zeit</span>` : '';
     statusEl.innerHTML = `
@@ -3095,7 +3160,7 @@ function renderInteriorRoom(ctx, room) {
 
     const nearNpc = Math.hypot(GS.player.x - nx, GS.player.y - ny) < 52;
     if (!GS.hasMap) {
-      drawPrompt(ctx, nx, ny - 36, nearNpc ? `[E] Karte kaufen (${room.mapNpc.price} 💎)` : '🧭 Kartograph', nearNpc ? '#38bdf8' : '#e2e8f0');
+      drawPrompt(ctx, nx, ny - 36, nearNpc ? `[E] Karte kaufen (${room.mapNpc.price} Rubine)` : '🧭 Kartograph', nearNpc ? '#38bdf8' : '#e2e8f0');
     } else if (nearNpc) {
       drawPrompt(ctx, nx, ny - 36, '[E] Kartograph Aurelius', '#86efac');
     }
