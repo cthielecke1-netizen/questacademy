@@ -1,4 +1,6 @@
 // js/teacher.js
+import { preloadAllAssets, spriteImg } from './sprites.js';
+
 import {
   getClasses,
   getTeachers,
@@ -15,8 +17,6 @@ import {
   getStudentsByClass,
   resetStudentAccess
 } from './db.js';
-
-import { preloadAllAssets, spriteImg } from './sprites.js';
 
 let selectedClassId = null;
 let selectedGradeView = 'auto'; // '7' | '9' | 'both' | 'auto'
@@ -178,8 +178,8 @@ export function initTeacherDashboard(openModalFn) {
   };
 }
 
-export function renderTeacherDashboard(openModalFn) {
-  awaitpreloadAllAssets();
+export async function renderTeacherDashboard(openModalFn) {
+  await preloadAllAssets();
   ensureCockpitUpgrades(openModalFn);
 
   const me = getActiveTeacher();
