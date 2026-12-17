@@ -381,18 +381,32 @@ function playFallbackFanfare() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    [523, 659, 784, 1046].forEach((freq, idx) => {
+    const playNote = (freq, duration, type, vol, delay) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.08);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime + idx * 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.08 + 0.16);
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+      gain.gain.setValueAtTime(vol, ctx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + idx * 0.08);
-      osc.stop(ctx.currentTime + idx * 0.08 + 0.16);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + duration);
+    };
+    // Exakt dieselbe "ba-ba-ba-baaaaaa!"-Fanfare für die Shop-Goldtruhe
+    const notes = [
+      { f: 440.00, t: 0.00, d: 0.11 },
+      { f: 466.16, t: 0.12, d: 0.11 },
+      { f: 493.88, t: 0.24, d: 0.11 },
+      { f: 523.25, t: 0.37, d: 0.78 }
+    ];
+    notes.forEach(n => {
+      playNote(n.f, n.d, 'square', 0.085, n.t);
+      playNote(n.f * 0.5, n.d, 'triangle', 0.06, n.t);
     });
+    playNote(659.25, 0.74, 'triangle', 0.06, 0.37);
+    playNote(783.99, 0.74, 'triangle', 0.05, 0.37);
+    playNote(1046.50, 0.70, 'sine', 0.045, 0.40);
   } catch {}
 }
 

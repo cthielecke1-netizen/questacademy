@@ -1,8 +1,8 @@
 // js/shop.js
 import { POTION_CATALOG, WORLD_CONTENT, getWorldTrophies } from './catalog.js';
 import { playerState, saveState, addPotion, hasAllMedals, unlockTrophy } from './state.js';
-import { spriteImg } from './sprites.js';
-import { playChestOpeningAnimation } from './chestAnim.js';
+import { CutSprites, spriteImg } from './sprites.js';
+import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
 
 const GAMBLE_COST = 50; // Von 25 auf 50 Rubine angehoben!
 const PITY_LIMIT = 15;
@@ -166,170 +166,26 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
     `;
   }
 
-  function renderMainShop(feedbackBanner = '') {
-    const remainingPity = Math.max(1, PITY_LIMIT - wData.pityCount);
-    const rubyIcon = spriteImg('icon_ruby', '💎', 'w-4 h-4 inline-block shrink-0');
-    const petIcon  = spriteImg(content.pet.id, content.pet.icon, 'w-12 h-12 shrink-0 drop-shadow');
-
-    const potionsShopHtml = POTION_CATALOG.map(p => {
-      const ownedCount = wData.potions[p.id] || 0;
-      const canAfford = playerState.rubies >= p.price;
-      const isHourglass = p.id === 'potion_hourglass';
-      const isScroll = p.id === 'potion_scroll';
-      const cardStyle = isScroll
-        ? 'bg-amber-950/45 border-amber-400/60'
-        : isHourglass
-        ? 'bg-indigo-950/50 border-indigo-500/50'
-        : 'bg-slate-900/80 border-slate-700';
-      return `
-        <div class="${cardStyle} border p-3 pr-4 rounded-xl flex items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-xl bg-slate-950/80 border border-white/10 flex items-center justify-center shrink-0">
-              ${spriteImg(POTION_SPRITE_MAP[p.id], p.icon, 'w-8 h-8')}
-            </div>
-            <div>
-              <div class="font-bold text-sm ${isHourglass ? 'text-indigo-200' : isScroll ? 'text-amber-200' : 'text-white'}">
-                ${p.name} <span class="text-xs text-slate-400">(Besitz: ${ownedCount})</span>
-              </div>
-              <div class="text-xs text-slate-400">${p.effect}</div>
-            </div>
-          </div>
-          <button data-buy-potion="${p.id}" class="min-w-[76px] px-3.5 py-1.5 rounded-lg font-extrabold text-xs whitespace-nowrap flex items-center justify-center gap-1.5 shrink-0 transition ${
-            canAfford ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-          }">
-            ${rubyIcon}<span>${p.price}</span>
-          </button>
-        </div>
-      `;
-    }).join('');
-
-    const canGamble = playerState.rubies >= GAMBLE_COST;
-
-    const html = `
-      <div class="space-y-3.5 max-h-[75vh] overflow-y-auto pr-1">
-        ${buildRubyBalanceBar('Aktueller Kontostand')}
-        ${feedbackBanner}
-
-        <div class="bg-gradient-to-br from-amber-900/40 via-purple-900/30 to-slate-900 border border-amber-500/50 p-4 rounded-2xl space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <div class="w-14 h-14 rounded-2xl bg-slate-950/80 border border-amber-400/50 flex items-center justify-center shrink-0">
-                ${petIcon}
-              </div>
-              <div>
-                <span class="text-[11px] uppercase font-extrabold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full">
-                  Hauptpreis: ${content.pet.name}
-                </span>
-                <h4 class="font-extrabold text-base mt-1">Goldene Wissens-Truhe</h4>
-                <p class="text-xs text-slate-300">Setze <b>${rubyIcon} ${GAMBLE_COST} Rubine</b> & löse eine Fachfrage aus Welt ${worldId}!</p>
-              </div>
-            </div>
-            ${spriteImg('chest_gold', '🧰', 'w-14 h-12 shrink-0 drop-shadow-lg hidden sm:block')}
-          </div>
-
-          <div class="text-[11px] text-slate-300 bg-slate-950/70 p-2.5 rounded-xl space-y-1.5 border border-white/5">
-            <div class="flex items-center gap-2">
-              ${spriteImg(content.pet.id, '🐾', 'w-5 h-5 shrink-0')}
-              <span><b>5% Haustier:</b> ${content.pet.name} (${wData.pet ? '<b class="text-emerald-400">bereits im Besitz ✓</b>' : `garantiert in max. ${remainingPity} Truhen`})</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span class="inline-flex items-center gap-1">${spriteImg('trophy_chest', '📜', 'w-4 h-4')} <b>25%</b> Sammler-Urkunde</span>
-              <span class="inline-flex items-center gap-1">${spriteImg('icon_armor_iron', '⚔️', 'w-4 h-4')} <b>25%</b> Ausrüstung</span>
-              <span class="inline-flex items-center gap-1">${spriteImg('icon_scroll', '✨', 'w-4 h-4')} <b>8%</b> Weisheits-Rolle</span>
-              <span class="inline-flex items-center gap-1">${spriteImg('icon_potion_heal', '🧪', 'w-4 h-4')} <b>37%</b> Trank / Uhr</span>
-            </div>
-            <div class="text-slate-400 pt-0.5">💡 Tipp: Permanente Ausrüstung gibt es auch direkt für <b>${rubyIcon} 200</b> bei Meisterschmied Gorin im Händlerzelt!</div>
-          </div>
-
-          <button id="btn-start-gamble" class="w-full py-2.5 rounded-xl font-extrabold text-xs sm:text-sm transition shadow-lg flex items-center justify-center gap-2 ${
-            canGamble ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-          }">
-            ${spriteImg('chest_gold', '🧰', 'w-5 h-5')}
-            <span>Für</span>
-            <span class="inline-flex items-center gap-1">${rubyIcon}<span>${GAMBLE_COST}</span></span>
-            <span>öffnen & Frage starten</span>
-          </button>
-        </div>
-
-        <div>
-          <h4 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-2">Vorräte kaufen (Im Akademie-Shop 25 % günstiger als im Level-Zelt!)</h4>
-          <div class="space-y-2">${potionsShopHtml}</div>
-        </div>
-      </div>
-    `;
-
-    openModalFn(`🏪 Shop & Goldtruhe (Welt ${worldId})`, html);
-
-    document.querySelectorAll('[data-buy-potion]').forEach(btn => {
-      btn.onclick = () => {
-        const potion = POTION_CATALOG.find(x => x.id === btn.dataset.buyPotion);
-        if (playerState.rubies < potion.price) return;
-        playerState.rubies -= potion.price;
-        addPotion(worldId, potion.id, 1);
-        onStateChangeFn();
-        renderMainShop(
-          `<div class="bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 p-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
-             ${spriteImg(POTION_SPRITE_MAP[potion.id], potion.icon, 'w-5 h-5')}
-             <span>1x ${potion.name} gekauft! (Restguthaben: ${playerState.rubies} Rubine)</span>
-           </div>`
-        );
-      };
-    });
-
-    const gambleBtn = document.getElementById('btn-start-gamble');
-    if (gambleBtn && canGamble) gambleBtn.onclick = () => startGambleQuiz();
-  }
-
-  function startGambleQuiz() {
-    playerState.rubies -= GAMBLE_COST;
-    saveState();
-    onStateChangeFn();
-
-    const pool = content.questions;
-    const rawQ = pool[Math.floor(Math.random() * pool.length)];
-    const indexed = rawQ.options.map((text, idx) => ({ text, isCorrect: idx === rawQ.correct }));
-    for (let i = indexed.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+  let gambleCooldownInterval = null;
+  function clearGambleCooldown() {
+    if (gambleCooldownInterval) {
+      clearInterval(gambleCooldownInterval);
+      gambleCooldownInterval = null;
     }
-
-    const optionsHtml = indexed.map((opt, idx) => `
-      <button data-answer-idx="${idx}" class="w-full text-left bg-slate-900 hover:bg-indigo-950 border border-slate-700 hover:border-indigo-400 p-3 rounded-xl text-xs sm:text-sm font-semibold transition">
-        ${String.fromCharCode(65 + idx)}) ${opt.text}
-      </button>
-    `).join('');
-
-    openModalFn(
-      `❓ Prüfungsfrage (Welt ${worldId})`,
-      `<div class="space-y-3.5">
-        ${buildRubyBalanceBar(`Einsatz (-${GAMBLE_COST}) abgezogen`)}
-        <div class="flex items-center gap-3 bg-amber-500/10 border border-amber-500/40 p-3 rounded-xl text-xs text-amber-200">
-          ${spriteImg('chest_gold', '🧰', 'w-10 h-9 shrink-0')}
-          <span><b>Goldenes Schloss:</b> Beantworte die Frage richtig, um die Goldtruhe zu öffnen!</span>
-        </div>
-        <div class="font-bold text-sm sm:text-base text-white">${rawQ.q}</div>
-        <div class="space-y-2">${optionsHtml}</div>
-        <div id="gamble-hint-box" class="hidden bg-indigo-950/70 border border-indigo-500/40 p-2.5 rounded-xl text-xs text-indigo-200">
-          💡 <b>Hinweis:</b> ${rawQ.hint}
-        </div>
-        <button id="btn-show-gamble-hint" class="text-xs text-indigo-400 hover:text-indigo-300 underline">
-          💡 Kleinen Denkanstoß anzeigen
-        </button>
-      </div>`
-    );
-
-    document.getElementById('btn-show-gamble-hint').onclick = (e) => {
-      e.target.classList.add('hidden');
-      document.getElementById('gamble-hint-box').classList.remove('hidden');
-    };
-
-    document.querySelectorAll('[data-answer-idx]').forEach(btn => {
-      btn.onclick = () => {
-        const chosen = indexed[Number(btn.dataset.answerIdx)];
-        resolveGambleOutcome(chosen.isCorrect, rawQ);
-      };
-    });
   }
+
+  // Lädt die neue 3D-Goldtruhe im Hintergrund vor, falls der Shop vor dem ersten Level geöffnet wird
+  preloadChestGifs().then(() => {
+    const c = document.getElementById('shop-clickable-chest-canvas');
+    if (c && CutSprites.chest_gold) {
+      const cctx = c.getContext('2d');
+      cctx.clearRect(0, 0, c.width, c.height);
+      const src = CutSprites.chest_gold;
+      const sc = Math.min((c.width - 8) / src.width, (c.height - 8) / src.height);
+      const dw = Math.round(src.width * sc), dh = Math.round(src.height * sc);
+      cctx.drawImage(src, Math.round((c.width - dw) / 2), Math.round(c.height - dh - 4), dw, dh);
+    }
+  });
 
   function resolveGambleOutcome(isCorrect, question) {
     let animConfig = null;

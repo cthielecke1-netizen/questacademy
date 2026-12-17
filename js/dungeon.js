@@ -53,7 +53,23 @@ export const SoundFX = (() => {
       tone(1976, 0.12, 'triangle', 0.04, 0.07);
     },
     secret() { [392, 466, 587, 784, 932, 1175].forEach((f, i) => tone(f, 0.09, 'triangle', 0.09, i * 0.07)); },
-    chest() { [523, 587, 659, 784, 1046].forEach((f, i) => tone(f, 0.1, 'square', 0.08, i * 0.07)); },
+    chest() {
+      // Klassisches "ba - ba - ba - baaaaaa!" (4er-Chromatik mit strahlendem Schlussakkord)
+      const lead = [
+        { f: 440.00, t: 0.00, d: 0.11 }, // ba  (A4)
+        { f: 466.16, t: 0.12, d: 0.11 }, // ba  (A#4)
+        { f: 493.88, t: 0.24, d: 0.11 }, // ba  (B4)
+        { f: 523.25, t: 0.37, d: 0.78 }  // baaaaaa! (C5 lang gehalten)
+      ];
+      lead.forEach(n => {
+        tone(n.f, n.d, 'square', 0.085, n.t);
+        tone(n.f * 0.5, n.d, 'triangle', 0.06, n.t); // Warmer Bass darunter
+      });
+      // Glänzender Dur-Akkord (E5 + G5 + C6) auf dem langen "baaaaaa!"
+      tone(659.25, 0.74, 'triangle', 0.06, 0.37);
+      tone(783.99, 0.74, 'triangle', 0.05, 0.37);
+      tone(1046.50, 0.70, 'sine', 0.045, 0.40);
+    },
     correct() { tone(523, 0.08, 'square', 0.08, 0); tone(659, 0.08, 'square', 0.08, 0.08); tone(784, 0.16, 'square', 0.09, 0.16); },
     wrong() { tone(240, 0.15, 'sawtooth', 0.09, 0); tone(175, 0.25, 'sawtooth', 0.09, 0.14); },
     hint() { tone(660, 0.08, 'sine', 0.09, 0); tone(990, 0.14, 'sine', 0.09, 0.08); },
@@ -3198,19 +3214,19 @@ function renderInteriorRoom(ctx, room) {
   if (room.mapChest) {
     const cx = room.mapChest.tx * 32;
     const cy = room.mapChest.ty * 32;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
     ctx.beginPath();
-    ctx.ellipse(cx + 16, cy + 28, 15, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 16, cy + 25, 11, 4, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const isWoodOpen = room.mapChest.opened || GS.hasMap;
     const woodSpr = isWoodOpen
       ? (CutSprites.chest_wood_open || CutSprites.chest_wood || CutSprites.chest_iron)
       : (CutSprites.chest_wood || CutSprites.chest_iron);
-    drawTileOrFallback(ctx, woodSpr, '#b45309', cx - 1, cy - 6, 34, 36);
+    drawTileOrFallback(ctx, woodSpr, '#b45309', cx + 3, cy + 2, 26, 26);
 
     if (!room.mapChest.opened && !GS.hasMap && Math.hypot(GS.player.x - (cx + 16), GS.player.y - (cy + 16)) < 54) {
-      drawPrompt(ctx, cx + 16, cy - 4, '[E] Rätsel-Truhe (Gratis-Karte)', '#fde047');
+      drawPrompt(ctx, cx + 16, cy - 1, '[E] Rätsel-Truhe (Gratis-Karte)', '#fde047');
     }
   }
 }
@@ -3317,33 +3333,41 @@ function renderCanvas() {
     }
 
     // Begehbares Händlerzelt auf eigenem Vorplatz zeichnen
+    // Begehbares Händlerzelt deutlich größer & präsenter zeichnen (96x92 px statt 68x68 px)
     if (room.tent) {
       const mx = room.tent.tx * 32, my = room.tent.ty * 32;
       const themeNow = CutSprites.worldThemes?.[GS.worldId] || {};
       drawTileOrFallback(ctx, themeNow.path || CutSprites.tile_path, '#8b6843', mx, my + 32, 32, 32);
       drawTileOrFallback(ctx, themeNow.path || CutSprites.tile_path, '#8b6843', mx + 32, my + 32, 32, 32);
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(mx + 32, my + 58, 28, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(mx + 32, my + 60, 41, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      drawTileOrFallback(ctx, CutSprites.tent_exterior, '#b91c1c', mx - 2, my - 2, 68, 68);
+      drawTileOrFallback(ctx, CutSprites.tent_exterior, '#b91c1c', mx - 16, my - 26, 96, 92);
 
-      if (Math.hypot(p.x - (mx + 32), p.y - (my + 68)) < 48) {
-        drawPrompt(ctx, mx + 32, my - 4, '▲ Händlerzelt betreten', '#fde047');
+      if (Math.hypot(p.x - (mx + 32), p.y - (my + 68)) < 54) {
+        drawPrompt(ctx, mx + 32, my - 26, '▲ Händlerzelt betreten', '#fde047');
       }
     }
 
     if (room.chest) {
       const cx = room.chest.tx * 32, cy = room.chest.ty * 32;
       const isGold = room.chest.content.isGoldChest;
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 16, cy + 25, 11, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
       const chestSpr = room.chest.opened
         ? (isGold ? (CutSprites.chest_gold_open || CutSprites.chest_gold) : (CutSprites.chest_iron_open || CutSprites.chest_iron))
         : (isGold ? CutSprites.chest_gold : CutSprites.chest_iron);
-      drawTileOrFallback(ctx, chestSpr, '#d97706', cx - 1, cy - 6, 34, 36);
+      drawTileOrFallback(ctx, chestSpr, '#d97706', cx + 3, cy + 2, 26, 26);
+
       if (!room.chest.opened && Math.hypot(p.x - (cx + 16), p.y - (cy + 16)) < 48) {
-        drawPrompt(ctx, cx + 16, cy - 6, isGold ? '[E] Goldtruhe!' : '[E] Truhe öffnen', '#fde047');
+        drawPrompt(ctx, cx + 16, cy - 1, isGold ? '[E] Goldtruhe!' : '[E] Truhe öffnen', '#fde047');
       }
     }
 
