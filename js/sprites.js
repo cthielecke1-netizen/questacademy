@@ -177,44 +177,142 @@ function buildCleanGrassTile(baseHex = '#5d8f2a', lightHex = '#689c30', darkHex 
 }
 
 // Natürliche Dornenhecken-Barriere für die Außenwelt (ersetzt dort das unpassende graue Kerkertor!)
+// Hochauflösende 32x32-Dornenranken-Barriere mit transparentem Hintergrund (Weg scheint natürlich durch!)
 function buildOverworldThornBarrier(isOpen = false) {
   const c = document.createElement('canvas');
-  c.width = 32; c.height = 32;
+  c.width = 32;
+  c.height = 32;
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
+  const px = (x, y, col) => {
+    if (x < 0 || y < 0 || x >= 32 || y >= 32) return;
+    ctx.fillStyle = col;
+    ctx.fillRect(x | 0, y | 0, 1, 1);
+  };
+  const rect = (x, y, w, h, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x | 0, y | 0, w | 0, h | 0);
+  };
+
+  // Hilfsfunktion: Zeichnet einen runden, gerindeten Holzpfosten mit Schatten & Mooskappe
+  const drawWoodPost = (bx) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillRect(bx - 1, 25, 7, 2);
+
+    // Dunkle 1px-Außenkontur
+    rect(bx, 7, 5, 19, '#26160c');
+    // Schattierter Holzkern (links beleuchtet, rechts dunkel)
+    rect(bx + 1, 8, 1, 17, '#9c6639');
+    rect(bx + 2, 8, 1, 17, '#7c4d28');
+    rect(bx + 3, 8, 1, 17, '#543218');
+    // Obere Stirnholz-Kappe + kleiner Moos-Akzent
+    rect(bx + 1, 7, 3, 1, '#bd834e');
+    px(bx + 1, 9, '#4d7c0f');
+    px(bx + 2, 10, '#65a30d');
+    px(bx + 2, 18, '#3f2410'); // feine Rindenkerbe
+  };
+
+  // Hilfsfunktion: Kleines schattiertes Blatt
+  const drawLeaf = (lx, ly, flip = false) => {
+    px(lx, ly, '#14532d');
+    px(lx + (flip ? -1 : 1), ly, '#22c55e');
+    px(lx, ly - 1, '#4ade80');
+  };
+
   if (isOpen) {
-    // Freigeräumter Weg mit zwei kleinen geöffneten Holzpfosten links & rechts + Blüten
-    ctx.fillStyle = '#5c3a21';
-    ctx.fillRect(2, 6, 5, 20);
-    ctx.fillRect(25, 6, 5, 20);
-    ctx.fillStyle = '#8c5832';
-    ctx.fillRect(3, 7, 3, 16);
-    ctx.fillRect(26, 7, 3, 16);
-    ctx.fillStyle = '#4ade80';
-    ctx.fillRect(2, 10, 4, 4);
-    ctx.fillRect(26, 14, 4, 4);
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(3, 11, 2, 2);
-    ctx.fillRect(27, 15, 2, 2);
-  } else {
-    // Dichte Dornenranken + verschränkte Äste mit leuchtender gelber Rätsel-Blüte in der Mitte
-    ctx.fillStyle = '#1f3814';
-    ctx.fillRect(1, 5, 30, 22);
-    ctx.fillStyle = '#366328';
-    ctx.fillRect(3, 7, 26, 18);
-    // Querliegende Holzranken
-    ctx.fillStyle = '#5c3a21';
-    ctx.fillRect(2, 11, 28, 4);
-    ctx.fillRect(2, 18, 28, 4);
-    // Helle Dornen & Magie-Knospe
-    ctx.fillStyle = '#a3e635';
-    [[6, 9], [14, 20], [23, 9], [9, 16], [21, 17]].forEach(([x, y]) => ctx.fillRect(x, y, 3, 3));
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(12, 12, 8, 8);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(14, 14, 4, 4);
+    // GEÖFFNET: Pfosten links & rechts mit zurückgezogenen Ranken und kleinen Blüten, Mitte frei!
+    drawWoodPost(1);
+    drawWoodPost(26);
+
+    // Zurückgezogene Ranken an den Pfosten
+    [[5, 12], [5, 16], [5, 20], [25, 13], [25, 17], [25, 21]].forEach(([vx, vy], i) => {
+      px(vx, vy, '#14532d');
+      px(vx + (vx < 16 ? 1 : -1), vy - 1, '#22c55e');
+      if (i % 2 === 0) px(vx, vy - 1, '#86efac');
+    });
+
+    // Zwei kleine aufblühende Weg-Blüten links & rechts als "Offen"-Signal
+    [[6, 10], [25, 10]].forEach(([fx, fy]) => {
+      px(fx - 1, fy, '#f59e0b'); px(fx + 1, fy, '#f59e0b');
+      px(fx, fy - 1, '#fde047'); px(fx, fy + 1, '#f59e0b');
+      px(fx, fy, '#ffffff');
+    });
+    return c;
   }
+
+  // GESPERRT: Weicher Bodenschatten unter dem Rankengeflecht (transparent, kein grüner Kasten!)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(16, 24, 13, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawWoodPost(1);
+  drawWoodPost(26);
+
+  // Hintere dunkle Holzranke (sanft geschwungen)
+  for (let x = 5; x <= 26; x++) {
+    const yBack = 16 + Math.round(Math.sin((x / 26) * Math.PI * 3) * 2.5);
+    px(x, yBack - 1, '#1e130a');
+    px(x, yBack, '#5c3a21');
+    px(x, yBack + 1, '#3b2312');
+  }
+
+  // Zwei ineinander verschlungene grüne Dornenranken (1px-Pixel-Art mit Lichtkante & Kontur)
+  for (let x = 4; x <= 27; x++) {
+    const waveA = Math.round(Math.sin(((x - 4) / 23) * Math.PI * 2.5) * 3.2);
+    const waveB = Math.round(Math.cos(((x - 4) / 23) * Math.PI * 2.5) * 3.2);
+    const yA = 14 + waveA;
+    const yB = 18 + waveB;
+
+    // Ranke B (etwas tiefer)
+    px(x, yB - 1, '#0f2918');
+    px(x, yB + 2, '#0f2918');
+    px(x, yB, '#228b3b');
+    px(x, yB + 1, '#14532d');
+
+    // Ranke A (vorn darüber)
+    px(x, yA - 1, '#0f2918');
+    px(x, yA + 2, '#0f2918');
+    px(x, yA, '#4ade80');
+    px(x, yA + 1, '#15803d');
+
+    // Scharfe helle 1px-Dornenspitzen entlang der Ranken
+    if (x % 4 === 1 && Math.abs(x - 16) > 3) {
+      px(x, yA - 2, '#d9f99d');
+      px(x + 1, yB + 2, '#bef264');
+    }
+  }
+
+  // Feine Blätter entlang des Geflechts
+  drawLeaf(7, 12, false);
+  drawLeaf(11, 20, true);
+  drawLeaf(21, 11, false);
+  drawLeaf(24, 20, true);
+
+  // Detaillierte goldene Magie-/Rätsel-Blüte im Zentrum (x = 16, y = 16)
+  const cx = 16, cy = 16;
+  // Dunkle Blütenkelch-Kontur
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d <= 4.3 && d >= 3.2) px(cx + dx, cy + dy, '#422006');
+    }
+  }
+  // Äußere Blütenblätter (Diagonal + Kreuz)
+  [[-3, 0], [3, 0], [0, -3], [0, 3]].forEach(([dx, dy]) => {
+    px(cx + dx, cy + dy, '#f59e0b');
+  });
+  [[-2, -2], [2, -2], [-2, 2], [2, 2], [-2, 0], [2, 0], [0, -2], [0, 2]].forEach(([dx, dy]) => {
+    px(cx + dx, cy + dy, dy <= 0 ? '#fde047' : '#fb923c');
+  });
+  // Leuchtender Blütenstempel innen
+  [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([dx, dy]) => {
+    px(cx + dx, cy + dy, '#fef08a');
+  });
+  px(cx, cy, '#ffffff');
+  px(cx - 1, cy - 1, '#ffffff');
+
   return c;
 }
 
@@ -1969,11 +2067,21 @@ function buildCutSprites() {
 
   // 7. ICONS & TROPHÄEN AUS icons.png
   if (RawImages.icons) {
+    // Ursprüngliche Tränke, Sanduhr, Schriftrolle & Status-Icons
     CutSprites.icon_potion_heal   = cropIcon(0, 9, 32);
     CutSprites.icon_potion_mana   = cropIcon(1, 9, 32);
     CutSprites.icon_potion_shield = cropIcon(2, 9, 32);
     // Rubin ohne linken transparenten Rand exakt mittig auf 32x32 ausschneiden!
     CutSprites.icon_ruby = cropToCanvas(RawImages.icons, 15 * 32 + 6, 12 * 32 + 4, 22, 24, 32, 32);
+
+    // Die 4 weltspezifischen Edelsteine (Smaragd, Rubin, Saphir, Topas)
+    CutSprites.icon_gem_1 = twoToneTint(CutSprites.icon_ruby, '#064e3b', '#10b981', '#a7f3d0'); // Welt 1: Wald-Smaragd (Grün)
+    CutSprites.icon_gem_2 = CutSprites.icon_ruby;                                               // Welt 2: Glut-Rubin (Rot)
+    CutSprites.icon_gem_3 = twoToneTint(CutSprites.icon_ruby, '#1e3a8a', '#0ea5e9', '#bae6fd'); // Welt 3: Astral-Saphir (Blau)
+    CutSprites.icon_gem_4 = twoToneTint(CutSprites.icon_ruby, '#78350f', '#f59e0b', '#fef08a'); // Welt 4: Chronos-Topas (Gold)
+
+    // Globale Meilenstein-Währung: Weiß-silberner Akademie-Diamant aus icons.png (Spalte 4, Zeile 17)
+    CutSprites.icon_diamond = cropIcon(4, 17, 32);
     CutSprites.icon_heart         = cropIcon(6, 0, 32);
     CutSprites.icon_mana          = cropIcon(10, 0, 32);
 
@@ -1988,18 +2096,51 @@ function buildCutSprites() {
     CutSprites.icon_ring          = cropIcon(5, 8, 32);
     CutSprites.icon_hourglass     = cropIcon(15, 10, 32);
     CutSprites.icon_map           = cropIcon(12, 13, 32);
-    CutSprites.icon_scroll        = cropIcon(10, 13, 32); // Gerollte Schriftrolle mit blauem Band!
+    CutSprites.icon_scroll        = cropIcon(10, 13, 32);
 
-    CutSprites.trophy_sub1     = cropIcon(9, 11, 32);
-    CutSprites.trophy_boss     = cropIcon(9, 5, 32);
-    CutSprites.trophy_no_wrong = cropIcon(8, 13, 32);
-    CutSprites.trophy_no_mana  = cropIcon(1, 18, 32);
-    CutSprites.trophy_no_heal  = cropIcon(2, 6, 32);
-    CutSprites.trophy_defeated = cropIcon(0, 0, 32);
-    CutSprites.trophy_pet      = cropIcon(7, 12, 32);
-    CutSprites.trophy_chest    = cropIcon(11, 13, 32);
-    CutSprites.trophy_5stars   = cropIcon(4, 17, 32);
-    CutSprites.trophy_master   = cropIcon(3, 17, 32);
+    // Trophäen
+    CutSprites.trophy_sub1        = cropIcon(9, 11, 32);
+    CutSprites.trophy_boss        = cropIcon(9, 5, 32);
+    CutSprites.trophy_no_wrong    = cropIcon(8, 13, 32);
+    CutSprites.trophy_no_mana     = cropIcon(1, 18, 32);
+    CutSprites.trophy_no_heal     = cropIcon(2, 6, 32);
+    CutSprites.trophy_defeated    = cropIcon(0, 0, 32);
+    CutSprites.trophy_pet         = cropIcon(7, 12, 32);
+    CutSprites.trophy_chest       = cropIcon(11, 13, 32);
+    CutSprites.trophy_5stars      = cropIcon(4, 17, 32);
+    CutSprites.trophy_master      = cropIcon(3, 17, 32);
+
+    // Individuelle permanente Welt-Ausrüstungen (Welt 1–4, Kl. 7 & 9)
+    CutSprites.eq_w1_armor        = cropIcon(6, 7, 32);
+    CutSprites.eq_w1_ring         = cropIcon(4, 8, 32);
+    CutSprites.eq_w2_mirror       = cropIcon(1, 11, 32);
+    CutSprites.eq_w2_shield       = cropIcon(1, 6, 32);
+    CutSprites.eq_w2_amulet       = cropIcon(7, 8, 32);
+    CutSprites.eq_w3_armor        = cropIcon(5, 7, 32);
+    CutSprites.eq_w3_jewel        = cropIcon(5, 8, 32);
+    CutSprites.eq_w4_armor        = cropIcon(7, 7, 32);
+    CutSprites.eq_w4_neck         = cropIcon(6, 8, 32);
+
+    // Individuelle Level-Waffen / Artefakte pro Welt
+    CutSprites.w1_boomerang       = cropIcon(6, 6, 32);
+    CutSprites.w1_hammer          = cropIcon(10, 5, 32);
+    CutSprites.w1_icesword        = cropIcon(2, 5, 32);
+    CutSprites.w1_flamebow        = cropIcon(3, 6, 32);
+
+    CutSprites.w2_boomerang       = cropIcon(14, 5, 32);
+    CutSprites.w2_hammer          = cropIcon(12, 5, 32);
+    CutSprites.w2_icesword        = cropIcon(5, 5, 32);
+    CutSprites.w2_flamebow        = cropIcon(9, 6, 32);
+
+    CutSprites.w3_boomerang       = cropIcon(5, 6, 32);
+    CutSprites.w3_hammer          = cropIcon(5, 10, 32);
+    CutSprites.w3_icesword        = cropIcon(7, 5, 32);
+    CutSprites.w3_flamebow        = cropIcon(8, 6, 32);
+
+    CutSprites.w4_boomerang       = cropIcon(4, 6, 32);
+    CutSprites.w4_hammer          = cropIcon(11, 5, 32);
+    CutSprites.w4_icesword        = cropIcon(8, 5, 32);
+    CutSprites.w4_flamebow        = cropIcon(11, 6, 32);
   }
 
   // 8. DIE 3 MARKTSTÄNDE AUS markt.png (930x316 -> Grün, Orange, Blau)
@@ -2027,4 +2168,15 @@ export function spriteImg(spriteKey, fallbackEmoji = '✨', cssClasses = 'w-7 h-
   const canvas = CutSprites[spriteKey];
   if (!canvas) return `<span>${fallbackEmoji}</span>`;
   return `<img src="${canvas.toDataURL()}" alt="" class="${cssClasses}" style="image-rendering:pixelated;" />`;
+}
+
+export const WORLD_GEM_META = {
+  1: { key: 'icon_gem_1', name: 'Smaragde', singular: 'Smaragd', emoji: '🟢', textClass: 'text-emerald-400', borderClass: 'border-emerald-500/50', badgeBg: 'bg-emerald-950/90' },
+  2: { key: 'icon_gem_2', name: 'Rubine',   singular: 'Rubin',   emoji: '🔴', textClass: 'text-rose-400',    borderClass: 'border-rose-500/50',    badgeBg: 'bg-rose-950/90' },
+  3: { key: 'icon_gem_3', name: 'Saphire',  singular: 'Saphir',  emoji: '🔵', textClass: 'text-sky-400',     borderClass: 'border-sky-500/50',     badgeBg: 'bg-sky-950/90' },
+  4: { key: 'icon_gem_4', name: 'Topase',   singular: 'Topas',   emoji: '🟡', textClass: 'text-amber-400',   borderClass: 'border-amber-500/50',   badgeBg: 'bg-amber-950/90' }
+};
+
+export function getWorldGemMeta(worldId = 1) {
+  return WORLD_GEM_META[worldId] || WORLD_GEM_META[1];
 }

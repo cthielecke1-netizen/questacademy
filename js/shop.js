@@ -1,7 +1,16 @@
 // js/shop.js
 import { POTION_CATALOG, WORLD_CONTENT, getWorldTrophies } from './catalog.js';
-import { playerState, saveState, addPotion, hasAllMedals, unlockTrophy } from './state.js';
-import { CutSprites, spriteImg } from './sprites.js';
+import {
+  playerState,
+  saveState,
+  addPotion,
+  hasAllMedals,
+  unlockTrophy,
+  getWorldGems,
+  spendWorldGems,
+  addWorldGems
+} from './state.js';
+import { CutSprites, spriteImg, preloadAllAssets, getWorldGemMeta } from './sprites.js';
 import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
 
 const GAMBLE_COST = 50;
@@ -16,12 +25,13 @@ export const POTION_SPRITE_MAP = {
 };
 
 export function getEqSpriteKey(eq) {
-  return eq.isHeartBonus ? 'icon_armor_iron' : 'icon_ring';
+  return eq.sprite || (eq.isHeartBonus ? 'icon_armor_iron' : 'icon_ring');
 }
 
 export function renderInventoryModal(worldId) {
   const wData = playerState.worldsData[worldId];
   const content = WORLD_CONTENT[worldId];
+  const gemMeta = getWorldGemMeta(worldId);
 
   const petHtml = wData.pet
     ? `<div class="bg-amber-500/15 border border-amber-400/50 p-3 rounded-xl flex items-center gap-3">
@@ -45,7 +55,7 @@ export function renderInventoryModal(worldId) {
             <div class="text-xs text-slate-400">${eq.effect}</div>
           </div>
         </div>`).join('')
-    : `<p class="text-xs text-slate-500">Noch keine permanente Ausrüstung in Welt ${worldId} (Goldtruhe oder blauer Marktstand im Level).</p>`;
+    : `<p class="text-xs text-slate-500">Noch keine permanente Ausrüstung in Welt ${worldId} (Goldtruhe oder Schmied im Händlerzelt).</p>`;
 
   const potionEntries = POTION_CATALOG.filter(p => (wData.potions[p.id] || 0) > 0);
   const potionsHtml = potionEntries.length
@@ -64,6 +74,12 @@ export function renderInventoryModal(worldId) {
 
   return `
     <div class="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+      <div class="flex items-center justify-between bg-slate-950/90 px-3.5 py-2 rounded-xl border ${gemMeta.borderClass}">
+        <span class="text-xs font-bold text-slate-300">Welt-${worldId}-Schatzbeutel</span>
+        <span class="inline-flex items-center gap-1.5 font-extrabold text-sm ${gemMeta.textClass}">
+          ${spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block')} ${getWorldGems(worldId)} ${gemMeta.name}
+        </span>
+      </div>
       <div>
         <h4 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-1.5">Begleiter (Haustier)</h4>
         ${petHtml}
@@ -84,6 +100,7 @@ export function renderGalleryModal(worldId) {
   const wData = playerState.worldsData[worldId];
   const content = WORLD_CONTENT[worldId];
   const trophies = getWorldTrophies(worldId);
+  const gemMeta = getWorldGemMeta(worldId);
 
   if (wData.pet) unlockTrophy(worldId, 'pet');
 
@@ -138,7 +155,7 @@ export function renderGalleryModal(worldId) {
           <div class="bg-amber-400 h-full transition-all" style="width:${(validOwned.length / 10) * 100}%"></div>
         </div>
         <div class="text-xs ${allCollected ? 'text-emerald-300 font-bold' : 'text-slate-400'}">
-          ${allCollected ? '🔥 AKTIV: Du erhältst ab sofort DOPPELTE RUBINE in dieser Welt!' : `Sammle alle 10 Trophäen für: ${content.masterTrophy.effect}`}
+          ${allCollected ? `🔥 AKTIV: Du erhältst ab sofort DOPPELTE ${gemMeta.name.toUpperCase()} in Welt ${worldId}!` : `Sammle alle 10 Trophäen für: Doppelte ${gemMeta.name} in Welt ${worldId}!`}
         </div>
       </div>
 
@@ -150,6 +167,7 @@ export function renderGalleryModal(worldId) {
 export function openShopModal(worldId, openModalFn, onStateChangeFn) {
   const wData = playerState.worldsData[worldId];
   const content = WORLD_CONTENT[worldId];
+  const gemMeta = getWorldGemMeta(worldId);
 
   let gambleCooldownInterval = null;
   function clearGambleCooldown() {
@@ -159,15 +177,15 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
     }
   }
 
-  function buildRubyBalanceBar(subtitle = 'Dein Guthaben') {
-    const rIcon = spriteImg('icon_ruby', '♦️', 'w-5 h-5 inline-block shrink-0');
+  function buildGemBalanceBar(subtitle = `Guthaben (Welt ${worldId})`) {
+    const gIcon = spriteImg(gemMeta.key, gemMeta.emoji, 'w-5 h-5 inline-block shrink-0');
     return `
-      <div class="sticky top-0 z-10 flex items-center justify-between gap-2 bg-slate-950/95 backdrop-blur px-3.5 py-2 rounded-xl border border-rose-500/50 shadow-md">
+      <div class="sticky top-0 z-10 flex items-center justify-between gap-2 bg-slate-950/95 backdrop-blur px-3.5 py-2 rounded-xl border ${gemMeta.borderClass} shadow-md">
         <span class="text-xs font-bold text-slate-300">${subtitle}</span>
-        <div class="flex items-center gap-1.5 font-extrabold text-rose-400 text-sm sm:text-base tabular-nums">
-          ${rIcon}
-          <span>${playerState.rubies}</span>
-          <span class="text-xs font-semibold text-rose-300/80">Rubine</span>
+        <div class="flex items-center gap-1.5 font-extrabold ${gemMeta.textClass} text-sm sm:text-base tabular-nums">
+          ${gIcon}
+          <span>${getWorldGems(worldId)}</span>
+          <span class="text-xs font-semibold opacity-85">${gemMeta.name}</span>
         </div>
       </div>
     `;
@@ -186,17 +204,20 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
     }
   }
 
-  preloadChestGifs().then(drawGoldChestPreview);
+  Promise.all([preloadAllAssets(), preloadChestGifs()]).then(() => {
+    if (document.getElementById('shop-clickable-chest-canvas')) renderMainShop();
+  });
 
   function renderMainShop(feedbackBanner = '') {
     clearGambleCooldown();
+    const curGems = getWorldGems(worldId);
     const remainingPity = Math.max(1, PITY_LIMIT - wData.pityCount);
-    const rubyIcon = spriteImg('icon_ruby', '♦️', 'w-4 h-4 inline-block shrink-0');
-    const petIcon  = spriteImg(content.pet.id, content.pet.icon, 'w-9 h-9 shrink-0 drop-shadow');
+    const gemIcon = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block shrink-0');
+    const petIcon = spriteImg(content.pet.id, content.pet.icon, 'w-9 h-9 shrink-0 drop-shadow');
 
     const potionsShopHtml = POTION_CATALOG.map(p => {
       const ownedCount = wData.potions[p.id] || 0;
-      const canAfford = playerState.rubies >= p.price;
+      const canAfford = curGems >= p.price;
       const isHourglass = p.id === 'potion_hourglass';
       const isScroll = p.id === 'potion_scroll';
       const cardStyle = isScroll
@@ -220,17 +241,17 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
           <button data-buy-potion="${p.id}" class="min-w-[76px] px-3.5 py-1.5 rounded-lg font-extrabold text-xs whitespace-nowrap flex items-center justify-center gap-1.5 shrink-0 transition ${
             canAfford ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
           }">
-            ${rubyIcon}<span>${p.price}</span>
+            ${gemIcon}<span>${p.price}</span>
           </button>
         </div>
       `;
     }).join('');
 
-    const canGamble = playerState.rubies >= GAMBLE_COST;
+    const canGamble = curGems >= GAMBLE_COST;
 
     const html = `
       <div class="space-y-3.5 max-h-[75vh] overflow-y-auto pr-1">
-        ${buildRubyBalanceBar('Aktueller Kontostand')}
+        ${buildGemBalanceBar(`Welt-${worldId}-Guthaben`)}
         ${feedbackBanner}
 
         <div class="bg-gradient-to-br from-amber-900/45 via-purple-900/30 to-slate-900 border border-amber-500/50 p-4 rounded-2xl space-y-3">
@@ -239,17 +260,17 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
               <span class="text-[10px] uppercase font-extrabold bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full">
                 🌟 Hauptpreis: ${content.pet.name}
               </span>
-              <h4 class="font-extrabold text-base mt-1 text-white">Goldene Wissens-Truhe</h4>
-              <p class="text-xs text-slate-300">Tippe direkt auf die Truhe & löse eine Frage aus Welt ${worldId}!</p>
+              <h4 class="font-extrabold text-base mt-1 text-white">Goldene Wissens-Truhe (Welt ${worldId})</h4>
+              <p class="text-xs text-slate-300">Tippe auf die Truhe (${GAMBLE_COST} ${gemMeta.name}) & löse eine Fachfrage!</p>
             </div>
-            <div class="w-11 h-11 rounded-xl bg-slate-950/80 border border-amber-400/50 flex items-center justify-center shrink-0" title="Hauptpreis: ${content.pet.name}">
+            <div class="w-11 h-11 rounded-xl bg-slate-950/80 border border-amber-400/50 flex items-center justify-center shrink-0">
               ${petIcon}
             </div>
           </div>
 
           <div class="flex flex-col items-center py-1">
             <button id="btn-start-gamble" type="button" ${canGamble ? '' : 'disabled'}
-              title="${canGamble ? `Truhe für ${GAMBLE_COST} Rubine öffnen` : `Dir fehlen noch ${GAMBLE_COST - playerState.rubies} Rubine`}"
+              title="${canGamble ? `Truhe für ${GAMBLE_COST} ${gemMeta.name} öffnen` : `Dir fehlen noch ${GAMBLE_COST - curGems} ${gemMeta.name}`}"
               class="group relative w-44 rounded-2xl p-3 border-2 flex flex-col items-center justify-center gap-1.5 transition-all select-none ${
                 canGamble
                   ? 'bg-slate-950/80 border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.3)] hover:scale-105 hover:shadow-[0_0_35px_rgba(251,191,36,0.5)] active:scale-95 cursor-pointer'
@@ -264,7 +285,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
                   ? 'bg-amber-400 text-slate-950 border-amber-200 shadow'
                   : 'bg-slate-800 text-slate-400 border-slate-700'
               }">
-                ${rubyIcon}
+                ${gemIcon}
                 <span>${GAMBLE_COST}</span>
                 <span>• ${canGamble ? 'Truhe öffnen!' : 'Zu wenig'}</span>
               </span>
@@ -278,35 +299,34 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="inline-flex items-center gap-1">${spriteImg('trophy_chest', '📜', 'w-4 h-4')} <b>25%</b> Sammler-Urkunde</span>
-              <span class="inline-flex items-center gap-1">${spriteImg('icon_armor_iron', '⚔️', 'w-4 h-4')} <b>25%</b> Ausrüstung</span>
+              <span class="inline-flex items-center gap-1">${spriteImg(getEqSpriteKey(content.equipment[0]), '⚔️', 'w-4 h-4')} <b>25%</b> Ausrüstung</span>
               <span class="inline-flex items-center gap-1">${spriteImg('icon_scroll', '✨', 'w-4 h-4')} <b>8%</b> Weisheits-Rolle</span>
               <span class="inline-flex items-center gap-1">${spriteImg('icon_potion_heal', '🧪', 'w-4 h-4')} <b>37%</b> Trank / Uhr</span>
             </div>
-            <div class="text-slate-400 pt-0.5">💡 Tipp: Permanente Ausrüstung gibt es auch direkt für <b>${rubyIcon} 200</b> bei Meisterschmied Gorin im Händlerzelt!</div>
+            <div class="text-slate-400 pt-0.5">💡 Tipp: Permanente Welt-Ausrüstung gibt es auch direkt für <b>${gemIcon} 200</b> beim Schmied im Händlerzelt!</div>
           </div>
         </div>
 
         <div>
-          <h4 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-2">Vorräte kaufen (Im Akademie-Shop 25 % günstiger als im Level-Zelt!)</h4>
+          <h4 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-2">Vorräte für Welt ${worldId} kaufen (25 % günstiger als im Level-Zelt!)</h4>
           <div class="space-y-2">${potionsShopHtml}</div>
         </div>
       </div>
     `;
 
-    openModalFn(`🏪 Shop & Goldtruhe (Welt ${worldId})`, html);
+    openModalFn(`🏪 Shop & Goldtruhe (Welt ${worldId} • ${gemMeta.name})`, html);
     drawGoldChestPreview();
 
     document.querySelectorAll('[data-buy-potion]').forEach(btn => {
       btn.onclick = () => {
         const potion = POTION_CATALOG.find(x => x.id === btn.dataset.buyPotion);
-        if (playerState.rubies < potion.price) return;
-        playerState.rubies -= potion.price;
+        if (!spendWorldGems(worldId, potion.price)) return;
         addPotion(worldId, potion.id, 1);
         onStateChangeFn();
         renderMainShop(
           `<div class="bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 p-2.5 rounded-xl text-xs font-bold flex items-center gap-2">
              ${spriteImg(POTION_SPRITE_MAP[potion.id], potion.icon, 'w-5 h-5')}
-             <span>1x ${potion.name} gekauft! (Restguthaben: ${playerState.rubies} Rubine)</span>
+             <span>1x ${potion.name} gekauft! (Rest: ${getWorldGems(worldId)} ${gemMeta.name})</span>
            </div>`
         );
       };
@@ -318,8 +338,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
 
   function startGambleQuiz() {
     clearGambleCooldown();
-    playerState.rubies -= GAMBLE_COST;
-    saveState();
+    if (!spendWorldGems(worldId, GAMBLE_COST)) return;
     onStateChangeFn();
 
     const pool = content.questions;
@@ -342,19 +361,19 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
     openModalFn(
       `❓ Prüfungsfrage (Welt ${worldId})`,
       `<div class="space-y-3.5">
-        ${buildRubyBalanceBar(`Einsatz (-${GAMBLE_COST}) abgezogen`)}
+        ${buildGemBalanceBar(`Einsatz (-${GAMBLE_COST} ${gemMeta.name}) abgezogen`)}
         <div class="flex items-center gap-3 bg-amber-500/10 border border-amber-500/40 p-3 rounded-xl text-xs text-amber-200">
           ${spriteImg('chest_gold', '🧰', 'w-10 h-9 shrink-0')}
           <span><b>Goldenes Schloss:</b> Beantworte die Frage richtig, um die Goldtruhe zu öffnen!</span>
         </div>
         <div class="font-bold text-sm sm:text-base text-white">${rawQ.q}</div>
+        <div class="space-y-2">${optionsHtml}</div>
 
         <div id="gamble-cooldown-notice" class="bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between">
           <span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span>
           <span id="gamble-cooldown-sec" class="font-mono text-amber-300">${SHOP_QUIZ_COOLDOWN_SEC}s</span>
         </div>
 
-        <div class="space-y-2">${optionsHtml}</div>
         <div id="gamble-hint-box" class="hidden bg-indigo-950/70 border border-indigo-500/40 p-2.5 rounded-xl text-xs text-indigo-200">
           💡 <b>Hinweis:</b> ${rawQ.hint}
         </div>
@@ -447,7 +466,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
         if (!(wData.medals || []).includes(chestTrophyId)) {
           const unlocked = unlockTrophy(worldId, 'chest');
           const tDef = unlocked[0];
-          const extra = hasAllMedals(worldId) ? ' 🏆 ALLE 10 TROPHÄEN KOMPLETT: Doppelte Rubine aktiv!' : '';
+          const extra = hasAllMedals(worldId) ? ` 🏆 ALLE 10 TROPHÄEN KOMPLETT: Doppelte ${gemMeta.name} aktiv!` : '';
           animConfig = {
             tier: 'gold',
             badge: '📜 SELTENE TROPHÄE!',
@@ -490,13 +509,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
           subtitle: scrollDef.effect,
           isJackpot: true
         };
-        rewardCard = buildLootCard(
-          '📜 Seltener Weisheits-Joker!',
-          spriteImg('icon_scroll', '📜', 'w-12 h-12 mx-auto'),
-          `1x ${scrollDef.name}`,
-          scrollDef.effect,
-          'border-amber-400 bg-amber-500/20'
-        );
+        rewardCard = buildLootCard('📜 Seltener Weisheits-Joker!', spriteImg('icon_scroll', '📜', 'w-12 h-12 mx-auto'), `1x ${scrollDef.name}`, scrollDef.effect, 'border-amber-400 bg-amber-500/20');
       } else {
         const standardPotions = POTION_CATALOG.filter(p => p.id !== 'potion_scroll');
         const pot = standardPotions[Math.floor(Math.random() * standardPotions.length)];
@@ -509,13 +522,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
           subtitle: pot.effect,
           isJackpot: false
         };
-        rewardCard = buildLootCard(
-          '🧪 Vorrats-Beute',
-          spriteImg(POTION_SPRITE_MAP[pot.id], pot.icon, 'w-12 h-12 mx-auto'),
-          `1x ${pot.name}`,
-          pot.effect,
-          'border-emerald-500/50 bg-emerald-950/40'
-        );
+        rewardCard = buildLootCard('🧪 Vorrats-Beute', spriteImg(POTION_SPRITE_MAP[pot.id], pot.icon, 'w-12 h-12 mx-auto'), `1x ${pot.name}`, pot.effect, 'border-emerald-500/50 bg-emerald-950/40');
       }
     }
 
@@ -528,7 +535,7 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
         openModalFn(
           `🎁 Truhen-Ergebnis (Welt ${worldId})`,
           `<div class="space-y-3.5">
-            ${buildRubyBalanceBar('Neuer Kontostand')}
+            ${buildGemBalanceBar('Neuer Kontostand')}
             ${resultHeadline}
             ${rewardCard}
             <div class="bg-slate-900/90 border border-slate-700 p-3 rounded-xl text-xs text-slate-300">
@@ -553,22 +560,22 @@ export function openShopModal(worldId, openModalFn, onStateChangeFn) {
   }
 
   function grantDuplicateBonus(itemName) {
-    playerState.rubies += 20;
+    addWorldGems(worldId, 20);
     addPotion(worldId, 'potion_mana', 1);
     return {
       anim: {
         tier: 'gold',
         badge: `♻️ DUPLIKAT-BONUS (${itemName})`,
-        itemHtml: `<div class="flex items-center gap-2">${spriteImg('icon_ruby', '♦️', 'w-11 h-11')}${spriteImg('icon_potion_mana', '🔷', 'w-11 h-11')}</div>`,
-        title: '+20 Rubine & 1x Manatrank!',
-        subtitle: 'Da du diesen Schatz schon besitzt, gab es Bonus-Rubine und Mana!',
+        itemHtml: `<div class="flex items-center gap-2">${spriteImg(gemMeta.key, gemMeta.emoji, 'w-11 h-11')}${spriteImg('icon_potion_mana', '🔷', 'w-11 h-11')}</div>`,
+        title: `+20 ${gemMeta.name} & 1x Manatrank!`,
+        subtitle: `Da du diesen Schatz schon besitzt, gab es Bonus-${gemMeta.name} und Mana!`,
         isJackpot: false
       },
       card: `
         <div class="border border-cyan-400/50 bg-cyan-950/40 p-4 rounded-2xl text-center space-y-1.5">
           <div class="text-xs font-bold uppercase text-cyan-300">♻️ Duplikat-Bonus (${itemName})</div>
-          <div class="flex justify-center gap-2 py-1">${spriteImg('icon_ruby', '♦️', 'w-9 h-9')} ${spriteImg('icon_potion_mana', '🔷', 'w-9 h-9')}</div>
-          <div class="font-bold text-sm text-white">+20 Rubine & 1x Manatrank erhalten!</div>
+          <div class="flex justify-center gap-2 py-1">${spriteImg(gemMeta.key, gemMeta.emoji, 'w-9 h-9')} ${spriteImg('icon_potion_mana', '🔷', 'w-9 h-9')}</div>
+          <div class="font-bold text-sm text-white">+20 ${gemMeta.name} & 1x Manatrank erhalten!</div>
         </div>`
     };
   }

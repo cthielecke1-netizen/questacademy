@@ -2,8 +2,8 @@
 // Interaktive Helden-Garderobe: Outfits per Level-Abschluss, Live-Animations-Bühne, Auren, Titel & Begleiter-Ausrüstung!
 
 import { WORLD_CONTENT } from './catalog.js';
-import { playerState, saveState } from './state.js';
-import { CutSprites, spriteImg } from './sprites.js';
+import { playerState, saveState, hasAcademyUnlock, getWorldGems, getDiamonds } from './state.js';
+import { CutSprites, spriteImg, getWorldGemMeta } from './sprites.js';
 import { isDungeonRunning } from './dungeon.js';
 
 export const OUTFIT_CATALOG = [
@@ -42,20 +42,26 @@ export const OUTFIT_CATALOG = [
 ];
 
 export const AURA_CATALOG = [
-  { id: 'none',    name: 'Keine Aura',       icon: '⚪', color: null,      reqType: 'always', reqVal: 0,  reqText: 'Standard' },
-  { id: 'emerald', name: 'Natur-Schimmer',   icon: '🌿', color: '#4ade80', reqType: 'stars',  reqVal: 15, reqText: 'Sammle insgesamt 15 ⭐' },
-  { id: 'arcane',  name: 'Astral-Kreis',     icon: '🔮', color: '#c084fc', reqType: 'medals', reqVal: 8,  reqText: 'Sammle insgesamt 8 🏆 Trophäen' },
-  { id: 'flame',   name: 'Champion-Flamme',  icon: '🔥', color: '#fb923c', reqType: 'world',  reqVal: 4,  reqText: 'Besiege den Endboss von Level 4!' },
-  { id: 'gold',    name: 'Großmeister-Gold', icon: '👑', color: '#facc15', reqType: 'stars',  reqVal: 60, reqText: 'Sammle insgesamt 60 ⭐' }
+  { id: 'none',     name: 'Keine Aura',         icon: '⚪', color: null,      reqType: 'always',  reqVal: 0,               reqText: 'Standard' },
+  { id: 'emerald',  name: 'Natur-Schimmer',     icon: '🌿', color: '#4ade80', reqType: 'stars',   reqVal: 15,              reqText: '15 ⭐ sammeln' },
+  { id: 'arcane',   name: 'Astral-Kreis',       icon: '🔮', color: '#c084fc', reqType: 'medals',  reqVal: 8,               reqText: '8 🏆 Trophäen' },
+  { id: 'flame',    name: 'Champion-Flamme',    icon: '🔥', color: '#fb923c', reqType: 'world',   reqVal: 4,               reqText: 'Boss Level 4' },
+  { id: 'gold',     name: 'Großmeister-Gold',   icon: '👑', color: '#facc15', reqType: 'stars',   reqVal: 60,              reqText: '60 ⭐ sammeln' },
+  { id: 'prism',    name: 'Prisma-Regenbogen',  icon: '🌈', color: '#38bdf8', rainbow: true, reqType: 'academy', reqVal: 'aura_prism',    reqText: '🏛️ Akademie-Truhe' },
+  { id: 'tesla',    name: 'Tesla-Blitzkreis',   icon: '⚡', color: '#22d3ee', reqType: 'academy', reqVal: 'aura_tesla',    reqText: '🏛️ Akademie-Truhe' },
+  { id: 'stardust', name: 'Sternenstaub-Wirbel',icon: '✨', color: '#e879f9', reqType: 'academy', reqVal: 'aura_stardust', reqText: '🏛️ Akademie-Truhe' }
 ];
 
 export const TITLE_CATALOG = [
-  { id: 't_novice',  label: 'Akademie-Novize',        reqType: 'always', reqVal: 0,  reqText: 'Start-Titel' },
-  { id: 't_thermo',  label: 'Hüter der Wärme',        reqType: 'world',  reqVal: 1,  reqText: 'Level 1 abgeschlossen' },
-  { id: 't_desert',  label: 'Strahlungs-Pionier',     reqType: 'world',  reqVal: 2,  reqText: 'Level 2 abgeschlossen' },
-  { id: 't_force',   label: 'Bezwinger der Kräfte',   reqType: 'world',  reqVal: 3,  reqText: 'Level 3 abgeschlossen' },
-  { id: 't_archim',  label: 'Erbe des Archimedes',    reqType: 'world',  reqVal: 4,  reqText: 'Level 4 abgeschlossen' },
-  { id: 't_legend',  label: 'Großmeister der Physik', reqType: 'stars',  reqVal: 80, reqText: '80 ⭐ gesammelt' }
+  { id: 't_novice',   label: 'Akademie-Novize',        reqType: 'always',  reqVal: 0,            reqText: 'Start-Titel' },
+  { id: 't_thermo',   label: 'Hüter der Wärme',        reqType: 'world',   reqVal: 1,            reqText: 'Level 1 geschafft' },
+  { id: 't_desert',   label: 'Strahlungs-Pionier',     reqType: 'world',   reqVal: 2,            reqText: 'Level 2 geschafft' },
+  { id: 't_force',    label: 'Bezwinger der Kräfte',   reqType: 'world',   reqVal: 3,            reqText: 'Level 3 geschafft' },
+  { id: 't_archim',   label: 'Erbe des Archimedes',    reqType: 'world',   reqVal: 4,            reqText: 'Level 4 geschafft' },
+  { id: 't_legend',   label: 'Großmeister der Physik', reqType: 'stars',   reqVal: 80,           reqText: '80 ⭐ gesammelt' },
+  { id: 't_prism',    label: 'Hüter des Prismas',      reqType: 'academy', reqVal: 't_prism',    reqText: '🏛️ Akademie-Truhe' },
+  { id: 't_polymath', label: 'Universal-Gelehrter',    reqType: 'academy', reqVal: 't_polymath', reqText: '🏛️ Akademie-Truhe' },
+  { id: 't_champion', label: 'Akademie-Champion',      reqType: 'academy', reqVal: 't_champion', reqText: '🏛️ Akademie-Truhe' }
 ];
 
 export const PET_ABILITY_FALLBACKS = {
@@ -108,6 +114,7 @@ export function getGlobalProgressStats() {
 
 function isUnlockMet(reqType, reqVal) {
   if (reqType === 'always') return true;
+  if (reqType === 'academy') return hasAcademyUnlock(reqVal);
   if (reqType === 'world') return isWorldCompleted(reqVal);
   const stats = getGlobalProgressStats();
   if (reqType === 'stars') return stats.totalStars >= reqVal;
@@ -448,11 +455,12 @@ function startWardrobePreviewLoop(previewPetId) {
     ctx.stroke();
 
     const aura = AURA_CATALOG.find(a => a.id === playerState.equippedAura);
-    if (aura && aura.color) {
+    if (aura && (aura.color || aura.rainbow)) {
+      const dynCol = aura.rainbow ? `hsl(${(previewTick * 4) % 360}, 90%, 62%)` : aura.color;
       const pulse = 1 + Math.sin(previewTick * 0.1) * 0.1;
       ctx.save();
-      ctx.strokeStyle = aura.color;
-      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = dynCol;
+      ctx.globalAlpha = 0.8;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.ellipse(cx, cy + 12, 26 * pulse, 9 * pulse, 0, 0, Math.PI * 2);
@@ -462,7 +470,7 @@ function startWardrobePreviewLoop(previewPetId) {
         const ang = (previewTick * 0.05) + (i * Math.PI / 2);
         const fx = cx + Math.cos(ang) * 24;
         const fy = cy + 6 - ((previewTick + i * 15) % 36) * 0.8;
-        ctx.fillStyle = aura.color;
+        ctx.fillStyle = dynCol;
         ctx.fillRect(Math.round(fx), Math.round(fy), 3, 3);
       }
       ctx.restore();

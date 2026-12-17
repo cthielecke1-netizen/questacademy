@@ -9,6 +9,32 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
   <style>
+    /* Sperrt das Scrollen des Hintergrunds automatisch, sobald das Quiz- oder Shop-Modal offen ist */
+    html:has(#quizModal:not(.hidden)),
+    body:has(#quizModal:not(.hidden)),
+    html:has(#globalModal:not(.hidden)),
+    body:has(#globalModal:not(.hidden)),
+    body.modal-scroll-locked {
+      overflow: hidden !important;
+      overscroll-behavior: none !important;
+    }
+
+    /* Verhindert, dass Wischbewegungen aus der Quiz-Box an die Hauptseite dahinter durchgereicht werden */
+    #quizModal {
+      overscroll-behavior: contain;
+      touch-action: none;
+    }
+
+    /* Falls eine sehr lange Frage oder Erklärung auf kleinen Handys mal ein internes Scrollen braucht, bleibt die Box selbst bedienbar */
+    #quizModal > div {
+      max-height: 90dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+  </style>
+  <style>
     * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
     input { user-select: text; }
     .font-pixel { font-family: 'Press Start 2P', monospace; }
@@ -549,6 +575,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=11"></script>
+  <script type="module" src="./js/app.js?v=12"></script>
 </body>
 </html>

@@ -5,9 +5,12 @@ import {
   saveState,
   addPotion,
   consumePotion,
-  awardRubies
+  awardRubies,
+  getWorldGems,
+  spendWorldGems,
+  awardDiamonds
 } from './state.js';
-import { CutSprites, preloadAllAssets, spriteImg } from './sprites.js';
+import { preloadAllAssets, CutSprites, spriteImg, getWorldGemMeta } from './sprites.js';
 import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
 import { MusicEngine } from './music.js';
 
@@ -78,12 +81,36 @@ export const SoundFX = (() => {
 })();
 
 /* ================= 2. WAFFEN, GEGNER & MARKTSTAND-TYPEN ================= */
-const OVERWORLD_WEAPONS = [
-  { id: 'boomerang', sprite: 'item_boomerang', name: 'Sturmbumerang', short: 'Bumerang' },
-  { id: 'hammer',    sprite: 'item_hammer',    name: 'Titanen-Streitaxt', short: 'Streitaxt' },
-  { id: 'icesword',  sprite: 'item_icesword',  name: 'Frostklinge', short: 'Frostklinge' },
-  { id: 'flamebow',  sprite: 'item_flamebow',  name: 'Solar-Flammenbogen', short: 'Flammenbogen' }
-];
+const OVERWORLD_WEAPONS_BY_WORLD = {
+  1: [
+    { id: 'boomerang', sprite: 'w1_boomerang', name: 'Wald-Sturmbumerang',   short: 'Bumerang' },
+    { id: 'hammer',    sprite: 'w1_hammer',    name: 'Holzfäller-Streitaxt', short: 'Streitaxt' },
+    { id: 'icesword',  sprite: 'w1_icesword',  name: 'Gletscher-Frostklinge',short: 'Frostklinge' },
+    { id: 'flamebow',  sprite: 'w1_flamebow',  name: 'Eiben-Jagdbogen',      short: 'Jagdbogen' }
+  ],
+  2: [
+    { id: 'boomerang', sprite: 'w2_boomerang', name: 'Sonnenglut-Peitsche',  short: 'Glutpeitsche' },
+    { id: 'hammer',    sprite: 'w2_hammer',    name: 'Magma-Morgenstern',    short: 'Morgenstern' },
+    { id: 'icesword',  sprite: 'w2_icesword',  name: 'Oasen-Krummsäbel',     short: 'Krummsäbel' },
+    { id: 'flamebow',  sprite: 'w2_flamebow',  name: 'Rubin-Feuerstab',      short: 'Feuerstab' }
+  ],
+  3: [
+    { id: 'boomerang', sprite: 'w3_boomerang', name: 'Gravitations-Schleuder', short: 'Schleuder' },
+    { id: 'hammer',    sprite: 'w3_hammer',    name: 'Meteoriten-Hammer',      short: 'Meteorhammer' },
+    { id: 'icesword',  sprite: 'w3_icesword',  name: 'Astral-Runenklinge',     short: 'Runenklinge' },
+    { id: 'flamebow',  sprite: 'w3_flamebow',  name: 'Saphir-Sternenstab',     short: 'Sternenstab' }
+  ],
+  4: [
+    { id: 'boomerang', sprite: 'w4_boomerang', name: 'Uhrwerk-Armbrust',       short: 'Armbrust' },
+    { id: 'hammer',    sprite: 'w4_hammer',    name: 'Mechanik-Hellebarde',    short: 'Hellebarde' },
+    { id: 'icesword',  sprite: 'w4_icesword',  name: 'Präzisions-Stoßdegen',   short: 'Stoßdegen' },
+    { id: 'flamebow',  sprite: 'w4_flamebow',  name: 'Bernstein-Impulsstab',   short: 'Impulsstab' }
+  ]
+};
+
+function getOverworldWeapons(worldId = 1) {
+  return OVERWORLD_WEAPONS_BY_WORLD[worldId] || OVERWORLD_WEAPONS_BY_WORLD[1];
+}
 
 const WORLD_BOSS_CHAMPION = {
   1: 'colossus',
@@ -496,7 +523,7 @@ function generateDungeonLayout(worldId, subConfig) {
     const numEnemies = subConfig.enemies;
     const owMobCycle = shuffle(['bomberplant', 'pinkslime', 'pinkbat', 'spider', 'spinner']);
 
-    activeItems = shuffle(OVERWORLD_WEAPONS).slice(0, numChests).map((w, idx) => {
+    activeItems = shuffle(getOverworldWeapons(worldId)).slice(0, numChests).map((w, idx) => {
       const assignedMob = owMobCycle[idx % owMobCycle.length];
       return { ...w, target: assignedMob, targetName: getEnemyDisplayName(assignedMob, worldId) };
     });
@@ -676,7 +703,7 @@ function buildTilesForRoom(room, worldId, roomIdx, isFinal, isBossDungeon, doorT
     for (let hx = 2; hx <= 4; hx++) { used.add(`${hx},4`); used.add(`${hx},5`); }
   }
   if (room.tent) {
-    for (let tx = 8; tx <= 11; tx++) { used.add(`${tx},4`); used.add(`${tx},5`); }
+    for (let tx = 7; tx <= 11; tx++) { used.add(`${tx},2`); used.add(`${tx},3`); used.add(`${tx},4`); used.add(`${tx},5`); }
   }
 
   function freeSpot(center = false) {
@@ -872,6 +899,7 @@ export async function startDungeonRun(worldId, subConfig, onFinish) {
     healPotionsUsed: 0,
     streak: 0,
     rubiesEarnedInRun: 0,
+    diamondsEarnedInRun: 0,
     paused: false,
     actionLocked: false,
     ending: false,
@@ -1097,8 +1125,17 @@ function damagePlayer(reasonMsg, options = { ignoreInvuln: false, knockFromX: nu
   if (GS.hearts <= 0) {
   GS.active = false;
   MusicEngine.playGameOverJingle();
-  setTimeout(() => onDungeonFinishCallback({ victory: false, stars: 0, rubiesEarned: GS.rubiesEarnedInRun }), 450);
-}
+  setTimeout(() => onDungeonFinishCallback({
+      victory,
+      stars,
+      criteria,
+      rubiesEarned: GS.rubiesEarnedInRun,
+      diamondsEarned: GS.diamondsEarnedInRun || 0,
+      wrongAnswers: GS.wrongAnswers,
+      manaSpent: GS.manaSpent,
+      healPotionsUsed: GS.healPotionsUsed
+    }), 450);
+  }
 }
 
 /* ================= 6. MARKTSTAND-OVERLAY IM LEVEL (+5 RUBINE & 300+ RUBINE PERMANENT-WAFFEN) ================= */
@@ -1118,24 +1155,25 @@ function openMarketStallModal(stallKind) {
   const stallInfo = MARKET_STALL_TYPES[stallKind] || MARKET_STALL_TYPES.green;
   const wData = playerState.worldsData[GS.worldId];
   const wContent = WORLD_CONTENT[GS.worldId];
+  const gemMeta = getWorldGemMeta(GS.worldId);
 
   const overlay = document.createElement('div');
   overlay.id = 'level-market-overlay';
   overlay.className = 'fixed inset-0 z-[75] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4';
 
   function renderStallContent(bannerMsg = '') {
-    const rubyIcon = spriteImg('icon_ruby', '♦️', 'w-4 h-4 inline-block shrink-0');
+    const curGems = getWorldGems(GS.worldId);
+    const gemIcon = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block shrink-0');
     let itemsHtml = '';
 
     if (stallKind === 'green') {
-      // Grüner Stand: Heil-, Mana- & Schutztrank für Shop-Preis + 5 Rubine!
       const standardMarketPotions = POTION_CATALOG.filter(
         p => p.id !== 'potion_hourglass' && p.id !== 'potion_scroll'
       );
       itemsHtml = standardMarketPotions.map(p => {
-        const fieldPrice = Math.ceil(p.price * 1.25); // +25 % aufgerundet (7 / 9 / 15 / 13 / 44 R)
+        const fieldPrice = Math.ceil(p.price * 1.25);
         const owned = wData.potions[p.id] || 0;
-        const canAfford = playerState.rubies >= fieldPrice;
+        const canAfford = curGems >= fieldPrice;
         const sprKey = POTION_SPRITE_MAP[p.id];
         return `
           <div class="bg-slate-900/90 border border-emerald-500/30 p-3 pr-4 rounded-xl flex items-center justify-between gap-3">
@@ -1149,22 +1187,21 @@ function openMarketStallModal(stallKind) {
             <button data-stall-potion="${p.id}" data-price="${fieldPrice}" class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
               canAfford ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }">
-              ${rubyIcon}<span>${fieldPrice}</span>
+              ${gemIcon}<span>${fieldPrice}</span>
             </button>
           </div>`;
       }).join('');
     } else if (stallKind === 'orange') {
-      // Oranger Stand: Chronos-Sanduhr + Schriftrolle der Weisheit (je +5 Rubine) + Sofort-Rast vor Ort (15 Rubine)!
       const rareMarketPotions = POTION_CATALOG.filter(
         p => p.id === 'potion_hourglass' || p.id === 'potion_scroll'
       );
       const needRest = GS.hearts < GS.maxHearts || GS.mana < GS.maxMana;
-      const canRest = needRest && playerState.rubies >= 15;
+      const canRest = needRest && curGems >= 8;
 
       const rareCardsHtml = rareMarketPotions.map(p => {
-        const fieldPrice = Math.ceil(p.price * 1.25); // +25 % aufgerundet (7 / 9 / 15 / 13 / 44 R)
+        const fieldPrice = Math.ceil(p.price * 1.25);
         const owned = wData.potions[p.id] || 0;
-        const canAfford = playerState.rubies >= fieldPrice;
+        const canAfford = curGems >= fieldPrice;
         const sprKey = POTION_SPRITE_MAP[p.id];
         return `
           <div class="bg-slate-900/90 border border-amber-500/40 p-3 pr-4 rounded-xl flex items-center justify-between gap-3">
@@ -1178,7 +1215,7 @@ function openMarketStallModal(stallKind) {
             <button data-stall-potion="${p.id}" data-price="${fieldPrice}" class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
               canAfford ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }">
-              ${rubyIcon}<span>${fieldPrice}</span>
+              ${gemIcon}<span>${fieldPrice}</span>
             </button>
           </div>`;
       }).join('');
@@ -1195,17 +1232,16 @@ function openMarketStallModal(stallKind) {
           <button id="btn-stall-rest" class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
             canRest ? 'bg-orange-600 hover:bg-orange-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
           }">
-            ${needRest ? `${rubyIcon}<span>8</span>` : 'Voll'}
+            ${needRest ? `${gemIcon}<span>8</span>` : 'Voll'}
           </button>
         </div>
       `;
     } else {
-      // Blauer Stand: Permanente Welt-Ausrüstungen aus der Glückstruhe für 300 / 350 Rubine direkt kaufen!
       itemsHtml = wContent.equipment.map(eq => {
-        const price = 200; // Einheitlich 200 Rubine für permanente Welt-Ausrüstung!
+        const price = 200;
         const owned = wData.weapons.includes(eq.id);
-        const canAfford = !owned && playerState.rubies >= price;
-        const sprKey = eq.isHeartBonus ? 'icon_armor_iron' : 'icon_ring';
+        const canAfford = !owned && curGems >= price;
+        const sprKey = eq.sprite || (eq.isHeartBonus ? 'icon_armor_iron' : 'icon_ring');
         return `
           <div class="bg-slate-900/90 border border-sky-500/40 p-3 pr-4 rounded-xl flex items-center justify-between gap-3">
             <div class="flex items-center gap-3">
@@ -1218,7 +1254,7 @@ function openMarketStallModal(stallKind) {
             <button data-stall-perm="${eq.id}" data-price="${price}" ${owned || !canAfford ? 'disabled' : ''} class="min-w-[84px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
               owned ? 'bg-emerald-900/60 text-emerald-300 cursor-default' : (canAfford ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed')
             }">
-              ${owned ? '✓ Besitz' : `${rubyIcon}<span>${price}</span>`}
+              ${owned ? '✓ Besitz' : `${gemIcon}<span>${price}</span>`}
             </button>
           </div>`;
       }).join('');
@@ -1234,8 +1270,8 @@ function openMarketStallModal(stallKind) {
               <p class="text-xs text-slate-400">${stallInfo.desc}</p>
             </div>
           </div>
-          <div class="bg-slate-950 px-3 py-1.5 rounded-xl border border-rose-500/40 flex items-center gap-1.5 font-extrabold text-rose-400 text-sm">
-            ${rubyIcon}<span>${playerState.rubies}</span>
+          <div class="bg-slate-950 px-3 py-1.5 rounded-xl border ${gemMeta.borderClass} flex items-center gap-1.5 font-extrabold ${gemMeta.textClass} text-sm">
+            ${gemIcon}<span>${curGems}</span>
           </div>
         </div>
 
@@ -1259,9 +1295,8 @@ function openMarketStallModal(stallKind) {
       btn.onclick = () => {
         const pid = btn.dataset.stallPotion;
         const cost = Number(btn.dataset.price);
-        if (playerState.rubies < cost) return;
+        if (!spendWorldGems(GS.worldId, cost)) return;
         const pDef = POTION_CATALOG.find(x => x.id === pid);
-        playerState.rubies -= cost;
         addPotion(GS.worldId, pid, 1);
         SoundFX.pickup();
         updateDungeonHUD();
@@ -1272,9 +1307,7 @@ function openMarketStallModal(stallKind) {
     const restBtn = overlay.querySelector('#btn-stall-rest');
     if (restBtn) {
       restBtn.onclick = () => {
-        if (playerState.rubies < 8 || (GS.hearts >= GS.maxHearts && GS.mana >= GS.maxMana)) return;
-        playerState.rubies -= 8;
-        saveState();
+        if ((GS.hearts >= GS.maxHearts && GS.mana >= GS.maxMana) || !spendWorldGems(GS.worldId, 8)) return;
         GS.hearts = Math.min(GS.maxHearts, GS.hearts + 1);
         GS.mana = Math.min(GS.maxMana, GS.mana + 1);
         SoundFX.pickup();
@@ -1287,13 +1320,11 @@ function openMarketStallModal(stallKind) {
       btn.onclick = () => {
         const eqId = btn.dataset.stallPerm;
         const cost = Number(btn.dataset.price);
-        if (playerState.rubies < cost || wData.weapons.includes(eqId)) return;
+        if (wData.weapons.includes(eqId) || !spendWorldGems(GS.worldId, cost)) return;
         const eqObj = wContent.equipment.find(e => e.id === eqId);
-        playerState.rubies -= cost;
         wData.weapons.push(eqId);
         saveState();
 
-        // Sofort-Effekt auch schon im laufenden Level freischalten!
         if (eqObj.isHeartBonus && GS.maxHearts < 4) {
           GS.maxHearts = 4;
           GS.hearts += 1;
@@ -1319,12 +1350,14 @@ function openCartographerModal(room) {
   SoundFX.interact();
 
   const price = room.mapNpc?.price || 12;
-  const rubyIcon = spriteImg('icon_ruby', '♦️', 'w-4 h-4 inline-block');
+  const gemMeta = getWorldGemMeta(GS.worldId);
+  const curGems = getWorldGems(GS.worldId);
+  const gemIcon = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block');
   const overlay = document.createElement('div');
   overlay.id = 'level-market-overlay';
   overlay.className = 'fixed inset-0 z-[75] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4';
 
-  const canBuy = !GS.hasMap && playerState.rubies >= price;
+  const canBuy = !GS.hasMap && curGems >= price;
 
   overlay.innerHTML = `
     <div class="w-full max-w-md bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-5 shadow-2xl space-y-4">
@@ -1336,8 +1369,8 @@ function openCartographerModal(room) {
             <p class="text-xs text-slate-400">„Ich kenne jeden Winkel dieses Gebiets!“</p>
           </div>
         </div>
-        <div class="bg-slate-950 px-3 py-1.5 rounded-xl border border-rose-500/40 flex items-center gap-1.5 font-extrabold text-rose-400 text-sm">
-          ${rubyIcon}<span>${playerState.rubies}</span>
+        <div class="bg-slate-950 px-3 py-1.5 rounded-xl border ${gemMeta.borderClass} flex items-center gap-1.5 font-extrabold ${gemMeta.textClass} text-sm">
+          ${gemIcon}<span>${curGems}</span>
         </div>
       </div>
 
@@ -1358,7 +1391,7 @@ function openCartographerModal(room) {
             <button id="btn-buy-map" ${canBuy ? '' : 'disabled'} class="min-w-[78px] px-3 py-2 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
               canBuy ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }">
-              ${rubyIcon}<span>${price}</span>
+              ${gemIcon}<span>${price}</span>
             </button>
           </div>
           <p class="text-[11px] text-slate-400 text-center">💡 Alternativ kannst du nebenan auch die Holztruhe per Physik-Frage kostenlos öffnen!</p>
@@ -1382,11 +1415,9 @@ function openCartographerModal(room) {
   const buyBtn = overlay.querySelector('#btn-buy-map');
   if (buyBtn) {
     buyBtn.onclick = () => {
-      if (playerState.rubies < price || GS.hasMap) return;
-      playerState.rubies -= price;
+      if (GS.hasMap || !spendWorldGems(GS.worldId, price)) return;
       GS.hasMap = true;
       if (room.mapChest) room.mapChest.opened = true;
-      saveState();
       SoundFX.secret();
       closeMarketOverlay();
       GS.paused = false;
@@ -1409,6 +1440,31 @@ function clearQuizTimer() {
   if (quizUnlockInterval) {
     clearInterval(quizUnlockInterval);
     quizUnlockInterval = null;
+  }
+}
+
+function preventBackgroundTouchMove(e) {
+  const modalEl = document.getElementById('quizModal');
+  if (!modalEl || modalEl.classList.contains('hidden')) return;
+  // Falls direkt auf dem dunklen Hintergrund neben der Box gewischt wird -> komplett blockieren
+  if (e.target === modalEl) {
+    e.preventDefault();
+    return;
+  }
+  // Innerhalb der Quiz-Karte nur dann Scrollen erlauben, wenn der Inhalt tatsächlich länger als die Box ist
+  const card = modalEl.firstElementChild;
+  if (card && card.scrollHeight <= card.clientHeight) {
+    e.preventDefault();
+  }
+}
+
+function setQuizScrollLock(locked) {
+  document.body.classList.toggle('modal-scroll-locked', locked);
+  document.documentElement.classList.toggle('modal-scroll-locked', locked);
+  if (locked) {
+    document.addEventListener('touchmove', preventBackgroundTouchMove, { passive: false });
+  } else {
+    document.removeEventListener('touchmove', preventBackgroundTouchMove);
   }
 }
 
@@ -1458,15 +1514,9 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
   document.getElementById('btnContinueQuiz').classList.add('hidden');
   document.getElementById('btnCancelQuiz').classList.toggle('hidden', Boolean(lockCancel));
 
+  // Sichtbarer 5-Sekunden-Leseschutz über den Antworten
   const cont = document.getElementById('quizOptionsContainer');
   cont.innerHTML = '';
-
-  // Sichtbarer 5-Sekunden-Leseschutz über den Antworten
-  const lockNotice = document.createElement('div');
-  lockNotice.id = 'quizCooldownNotice';
-  lockNotice.className = 'bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between';
-  lockNotice.innerHTML = `<span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span><span id="quizCooldownSec" class="font-mono text-amber-300">${QUIZ_ANSWER_COOLDOWN_SEC}s</span>`;
-  cont.appendChild(lockNotice);
 
   const optionBtns = [];
   ['A', 'B', 'C', 'D'].forEach((letter, idx) => {
@@ -1481,6 +1531,13 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
     cont.appendChild(b);
     optionBtns.push(b);
   });
+
+  // Sichtbarer 5-Sekunden-Leseschutz UNTER den Antworten -> kein Hochrutschen beim Verschwinden!
+  const lockNotice = document.createElement('div');
+  lockNotice.id = 'quizCooldownNotice';
+  lockNotice.className = 'mt-1 bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between';
+  lockNotice.innerHTML = `<span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span><span id="quizCooldownSec" class="font-mono text-amber-300">${QUIZ_ANSWER_COOLDOWN_SEC}s</span>`;
+  cont.appendChild(lockNotice);
 
   // 5-Sekunden-Countdown zum Freischalten der Antwort-Buttons
   let unlockRemainingMs = QUIZ_ANSWER_COOLDOWN_SEC * 1000;
@@ -1584,6 +1641,7 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
   }
 
   refreshQuizHeader();
+  setQuizScrollLock(true);
   document.getElementById('quizModal').classList.remove('hidden');
 }
 
@@ -1700,11 +1758,19 @@ function answerQuiz(idx, timedOut = false) {
     if (GS.hasStreakRing && GS.streak >= 2) streakGain += 2;
     if (GS.activePetId === 'pet_griffin') streakGain += 1;
     const res = awardRubies(streakGain, GS.worldId);
+    const gemMeta = getWorldGemMeta(GS.worldId);
     GS.rubiesEarnedInRun += res.finalAmount;
     GS.pendingRubyPopup = { amount: res.finalAmount, doubled: res.doubled };
 
+    let diamondBonusTxt = '';
+    if (GS.streak > 0 && GS.streak % 5 === 0) {
+      awardDiamonds(1);
+      GS.diamondsEarnedInRun = (GS.diamondsEarnedInRun || 0) + 1;
+      diamondBonusTxt = ' • 💎 +1 Akademie-Diamant (5er-Serie!)';
+    }
+
     fb.className = 'rounded-lg p-3.5 mb-4 border-2 bg-emerald-950/85 border-emerald-400 text-emerald-100 text-xs sm:text-sm';
-    fbTitle.textContent = `✅ RICHTIG! (Serie ${GS.streak}x -> +${res.finalAmount} Rubine)`;
+    fbTitle.textContent = `✅ RICHTIG! (Serie ${GS.streak}x -> +${res.finalAmount} ${gemMeta.name}${diamondBonusTxt})`;
   } else {
     if (idx >= 0 && btns[idx]) btns[idx].classList.add('wrong');
     activeQuiz.wasCorrect = false;
@@ -2295,7 +2361,7 @@ function performAction() {
             } else {
               GS.inventory.add(content.itemId);
               if (!GS.equippedWeaponId) GS.equippedWeaponId = content.itemId;
-              const wObj = OVERWORLD_WEAPONS.find(w => w.id === content.itemId);
+              const wObj = getOverworldWeapons(GS.worldId).find(w => w.id === content.itemId);
               animData = {
                 tier: 'iron',
                 badge: 'NEUES ARTEFAKT!',
@@ -2479,7 +2545,7 @@ function updateDungeonHUD() {
     },
     ...wContent.equipment.map(eq => ({
       owned: wData.weapons.includes(eq.id),
-      sprite: eq.isHeartBonus ? 'icon_armor_iron' : 'icon_ring',
+      sprite: eq.sprite || (eq.isHeartBonus ? 'icon_armor_iron' : 'icon_ring'),
       fallback: eq.icon,
       label: eq.name,
       tip: eq.effect
@@ -2596,15 +2662,16 @@ function renderQuickDeckHUD() {
   // 1. Kompakte Herzen-, Mana- & Schild-Anzeige direkt unter dem Spielfeld
  const statusEl = document.getElementById('dg-quick-status');
   if (statusEl) {
+    const gemMeta     = getWorldGemMeta(GS.worldId);
     const heartsIcons = '❤️'.repeat(GS.hearts) + '<span class="opacity-30">' + '🖤'.repeat(Math.max(0, GS.maxHearts - GS.hearts)) + '</span>';
     const manaIcons   = '💧'.repeat(GS.mana)   + '<span class="opacity-30">' + '⚪'.repeat(Math.max(0, GS.maxMana - GS.mana)) + '</span>';
-    const rubyBadge   = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-rose-500/50 text-rose-300 text-xs font-extrabold">${spriteImg('icon_ruby', '♦️', 'w-3.5 h-3.5 inline-block')}<span>${playerState.rubies}</span></span>`;
+    const gemBadge    = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border ${gemMeta.borderClass} ${gemMeta.textClass} text-xs font-extrabold">${spriteImg(gemMeta.key, gemMeta.emoji, 'w-3.5 h-3.5 inline-block')}<span>${getWorldGems(GS.worldId)}</span></span>`;
     const shieldBadge = GS.shieldCharges > 0 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-400/50 text-cyan-200 text-[11px]">🛡️ ${GS.shieldCharges}</span>` : '';
     const hgBadge     = GS.hourglassActive ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/50 text-amber-200 text-[11px]">⏳ 2× Zeit</span>` : '';
     statusEl.innerHTML = `
       <span class="tracking-tight">${heartsIcons}</span>
       <span class="tracking-tight">${manaIcons}</span>
-      ${rubyBadge}
+      ${gemBadge}
       ${shieldBadge}
       ${hgBadge}
     `;
@@ -3603,20 +3670,23 @@ function renderCanvas() {
     GS.projectiles.forEach(pr => {
       ctx.save();
       ctx.translate(Math.round(pr.x), Math.round(pr.y));
+      const wDef = getOverworldWeapons(GS.worldId).find(w => w.id === pr.weaponId);
+      const spr = wDef ? CutSprites[wDef.sprite] : null;
+
       if (pr.weaponId === 'flamebow') {
         ctx.rotate(Math.atan2(pr.vy, pr.vx));
-        ctx.fillStyle = '#f97316'; ctx.fillRect(-14, -3, 22, 6);
-        ctx.fillStyle = '#fef08a'; ctx.fillRect(-8, -1.5, 16, 3);
-        ctx.fillStyle = '#ef4444'; ctx.fillRect(6, -4, 6, 8);
+        const beamCol = GS.worldId === 3 ? '#38bdf8' : (GS.worldId === 4 ? '#facc15' : '#f97316');
+        ctx.fillStyle = beamCol; ctx.fillRect(-14, -3, 22, 6);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(-8, -1.5, 16, 3);
       } else if (pr.weaponId === 'icesword') {
         ctx.rotate(Math.atan2(pr.vy, pr.vx));
-        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3.5;
+        ctx.strokeStyle = GS.worldId === 2 ? '#fb923c' : (GS.worldId === 3 ? '#c084fc' : '#38bdf8');
+        ctx.lineWidth = 3.5;
         ctx.beginPath(); ctx.arc(0, 0, 14, -1.1, 1.1); ctx.stroke();
-        if (CutSprites.item_icesword) ctx.drawImage(CutSprites.item_icesword, -12, -12, 24, 24);
+        if (spr) ctx.drawImage(spr, -12, -12, 24, 24);
       } else {
         ctx.rotate(pr.rot);
-        const sprKey = pr.weaponId === 'boomerang' ? 'item_boomerang' : 'item_hammer';
-        if (CutSprites[sprKey]) ctx.drawImage(CutSprites[sprKey], -13, -13, 26, 26);
+        if (spr) ctx.drawImage(spr, -13, -13, 26, 26);
       }
       ctx.restore();
     });
@@ -3778,6 +3848,7 @@ function setupControls() {
     if (!activeQuiz || activeQuiz.answered) return;
     clearQuizTimer();
     const cb = activeQuiz.onCancel;
+    setQuizScrollLock(false);
     document.getElementById('quizModal').classList.add('hidden');
     GS.paused = false;
     MusicEngine.setDucked(false);
@@ -3788,6 +3859,7 @@ function setupControls() {
   document.getElementById('btnContinueQuiz').onclick = () => {
     if (!activeQuiz) return;
     const copy = activeQuiz;
+    setQuizScrollLock(false);
     document.getElementById('quizModal').classList.add('hidden');
     GS.paused = false;
     MusicEngine.setDucked(false);

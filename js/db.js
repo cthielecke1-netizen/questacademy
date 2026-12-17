@@ -37,15 +37,21 @@ function randomToken() {
 export function createInitialProgress(defaultGrade = 7) {
   const mkSingleGrade = () => {
     const mkWorld = (w) => ({
+      gems: w === 1 ? 50 : 25,
       stars: { [`${w}-1`]: 0, [`${w}-2`]: 0, [`${w}-3`]: 0, [`${w}-4`]: 0, [`${w}-B`]: 0 },
       potions: {},
       weapons: [],
       medals: [],
       pet: null,
-      pityCount: 0
+      pityCount: 0,
+      bossDiamondClaimed: false
     });
     return {
-      rubies: 100,
+      currencyVersion: 2,
+      rubies: 50, // Abwärtskompatibler Spiegelwert der aktiven Welt
+      diamonds: 0,
+      academyPity: 0,
+      academyUnlocks: [],
       equippedOutfit: 'mage',
       equippedAura: 'none',
       equippedTitle: 't_novice',

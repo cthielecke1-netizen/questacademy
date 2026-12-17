@@ -64,8 +64,15 @@ function calcGradeSummary(student, grade, classDefaultGrade = 7) {
   const w4 = calcWorldPct(prof, 4);
   const totalPct = Math.round((w1 + w2 + w3 + w4) / 4);
   const totalStars = calcTotalStars(prof);
-  const rubies = prof?.rubies ?? 100;
-  return { w1, w2, w3, w4, totalPct, totalStars, rubies };
+
+  const hasNewGems = [1, 2, 3, 4].some(w => typeof prof?.worldsData?.[w]?.gems === 'number');
+  const g1 = hasNewGems ? (prof?.worldsData?.[1]?.gems ?? 0) : (prof?.rubies ?? 50);
+  const g2 = hasNewGems ? (prof?.worldsData?.[2]?.gems ?? 0) : 25;
+  const g3 = hasNewGems ? (prof?.worldsData?.[3]?.gems ?? 0) : 25;
+  const g4 = hasNewGems ? (prof?.worldsData?.[4]?.gems ?? 0) : 25;
+  const diamonds = typeof prof?.diamonds === 'number' ? prof.diamonds : totalStars;
+
+  return { w1, w2, w3, w4, totalPct, totalStars, g1, g2, g3, g4, diamonds };
 }
 
 function calcRankLabel(totalPct) {
@@ -299,11 +306,23 @@ export async function renderTeacherDashboard(openModalFn) {
     const rank = calcRankLabel(cur.totalPct);
     const nameChanged = stu.displayName !== stu.planName;
 
+    const gemStrip = (s) => `
+      <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+        <span class="inline-flex items-center gap-0.5 text-emerald-300" title="Welt 1: Smaragde">${spriteImg('icon_gem_1', '🟢', 'w-3.5 h-3.5 inline-block')}${s.g1}</span>
+        <span class="inline-flex items-center gap-0.5 text-rose-300" title="Welt 2: Rubine">${spriteImg('icon_gem_2', '🔴', 'w-3.5 h-3.5 inline-block')}${s.g2}</span>
+        <span class="inline-flex items-center gap-0.5 text-sky-300" title="Welt 3: Saphire">${spriteImg('icon_gem_3', '🔵', 'w-3.5 h-3.5 inline-block')}${s.g3}</span>
+        <span class="inline-flex items-center gap-0.5 text-amber-300" title="Welt 4: Topase">${spriteImg('icon_gem_4', '🟡', 'w-3.5 h-3.5 inline-block')}${s.g4}</span>
+        <span class="inline-flex items-center gap-0.5 text-slate-100 font-bold" title="Akademie-Diamanten">${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 inline-block')}${s.diamonds}</span>
+      </span>
+    `;
+
     const rankCellHtml = viewMode === 'both'
-      ? `<div class="font-semibold text-emerald-300">Kl. 7: ⭐ ${s7.totalStars}/100 • ♦️ ${s7.rubies}</div>
-         <div class="font-semibold text-cyan-300 mt-0.5">Kl. 9: ⭐ ${s9.totalStars}/100 • ♦️ ${s9.rubies}</div>`
-      : `<div class="font-semibold text-amber-400">${rank} (Kl. ${viewMode})</div>
-         <div class="text-slate-400">♦️ ${cur.rubies} • ⭐ ${cur.totalStars}/100</div>`;
+      ? `<div class="font-semibold text-emerald-300">Kl. 7: ⭐ ${s7.totalStars}/100</div>
+        <div>${gemStrip(s7)}</div>
+        <div class="font-semibold text-cyan-300 mt-1">Kl. 9: ⭐ ${s9.totalStars}/100</div>
+        <div>${gemStrip(s9)}</div>`
+      : `<div class="font-semibold text-amber-400">${rank} (Kl. ${viewMode}) • ⭐ ${cur.totalStars}/100</div>
+        <div class="mt-0.5">${gemStrip(cur)}</div>`;
 
     const progressCellHtml = viewMode === 'both'
       ? `<div class="space-y-1.5">

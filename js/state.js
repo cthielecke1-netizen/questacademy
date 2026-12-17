@@ -163,19 +163,86 @@ function syncWorldsAndCatalogToGrade(grade) {
 function buildCleanSingleProfile(raw) {
   const base = createInitialProgress();
   if (!raw) return base;
+
+  const rawWorlds = raw.worldsData || {};
+  const worldsData = {};
+  [1, 2, 3, 4].forEach(w => {
+    const rw = rawWorlds[w] || {};
+    const bw = base.worldsData[w];
+    worldsData[w] = {
+      ...bw,
+      ...rw,
+      stars: { ...bw.stars, ...(rw.stars || {}) },
+      potions: { ...(rw.potions || {}) },
+      weapons: Array.isArray(rw.weapons) ? [...rw.weapons] : [],
+      medals: Array.isArray(rw.medals) ? [...rw.medals] : [],
+      gems: typeof rw.gems === 'number' ? rw.gems : bw.gems,
+      bossDiamondClaimed: Boolean(rw.bossDiamondClaimed)
+    };
+  });
+
+  let diamonds = typeof raw.diamonds === 'number' ? raw.diamonds : 0;
+  const alreadyMigrated = raw.currencyVersion >= 2 || [1, 2, 3, 4].some(w => typeof rawWorlds[w]?.gems === 'number');
+
+  // Einmalige faire Migration bestehender Schüler-Konten von globalen Rubinen auf die 4 Welt-Edelsteine + Diamanten!
+  if (!alreadyMigrated) {
+    const legacyRubies = Math.max(0, Number(raw.rubies ?? 100));
+    const starsPerW = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    let totalStars = 0;
+    let bossesCleared = 0;
+
+    [1, 2, 3, 4].forEach(w => {
+      const s = Object.values(worldsData[w].stars).reduce((a, b) => a + (Number(b) || 0), 0);
+      starsPerW[w] = s;
+      totalStars += s;
+      if ((worldsData[w].stars[`${w}-B`] || 0) > 0 || worldsData[w].medals.includes(`t${w}_boss`)) {
+        bossesCleared++;
+        worldsData[w].bossDiamondClaimed = true;
+      }
+    });
+
+    if (totalStars === 0) {
+      worldsData[1].gems = legacyRubies;
+      worldsData[2].gems = 25;
+      worldsData[3].gems = 25;
+      worldsData[4].gems = 25;
+    } else {
+      let distributed = 0;
+      [1, 2, 3, 4].forEach(w => {
+        if (starsPerW[w] > 0) {
+          const share = Math.round(legacyRubies * (starsPerW[w] / totalStars));
+          worldsData[w].gems = share;
+          distributed += share;
+        } else {
+          worldsData[w].gems = 25;
+        }
+      });
+      // Rundungsdifferenz in Welt 1 ausgleichen
+      const firstPlayed = [1, 2, 3, 4].find(w => starsPerW[w] > 0) || 1;
+      worldsData[firstPlayed].gems = Math.max(0, worldsData[firstPlayed].gems + (legacyRubies - distributed));
+    }
+
+    // Rückwirkende Akademie-Diamanten für bereits erreichte Sterne & besiegte Bosse gutschreiben!
+    diamonds = totalStars + bossesCleared * 2;
+  }
+
+  const activeW = raw.activeWorldId || 1;
   return {
-    rubies: raw.rubies ?? base.rubies ?? 100,
+    currencyVersion: 2,
+    rubies: worldsData[activeW]?.gems ?? 50,
+    diamonds,
+    academyPity: raw.academyPity || 0,
+    academyUnlocks: Array.isArray(raw.academyUnlocks) ? [...raw.academyUnlocks] : [],
     equippedOutfit: raw.equippedOutfit || 'mage',
     equippedAura: raw.equippedAura || 'none',
     equippedTitle: raw.equippedTitle || 't_novice',
     preferredPet: raw.preferredPet ?? 'auto',
     unlockedOutfits: raw.unlockedOutfits || ['mage', 'knight', 'astro', 'royal'],
-    activeWorldId: raw.activeWorldId || 1,
-    worldsData: raw.worldsData || base.worldsData
+    activeWorldId: activeW,
+    worldsData
   };
 }
 
-// Erkennt anhand des Plan-Namens (z. B. "Fuchs-93-01" -> 9, "Fuchs-72-01" -> 7) die Heimat-Jahrgangsstufe
 function detectDefaultGradeFromPlanName(planName = '') {
   const m = /-(\d)/.exec(String(planName));
   if (m && m[1] === '9') return 9;
@@ -188,7 +255,10 @@ function applyProfileIntoPlayerState(grade) {
   const prof = activeProfilesMap[g] || createInitialProgress();
 
   playerState.grade = g;
-  playerState.rubies = prof.rubies ?? 100;
+  playerState.currencyVersion = 2;
+  playerState.diamonds = prof.diamonds ?? 0;
+  playerState.academyPity = prof.academyPity || 0;
+  playerState.academyUnlocks = prof.academyUnlocks || [];
   playerState.equippedOutfit = prof.equippedOutfit || 'mage';
   playerState.equippedAura = prof.equippedAura || 'none';
   playerState.equippedTitle = prof.equippedTitle || 't_novice';
@@ -196,20 +266,94 @@ function applyProfileIntoPlayerState(grade) {
   playerState.unlockedOutfits = prof.unlockedOutfits || ['mage', 'knight', 'astro', 'royal'];
   playerState.activeWorldId = prof.activeWorldId || 1;
   playerState.worldsData = prof.worldsData;
+  playerState.rubies = prof.worldsData?.[playerState.activeWorldId]?.gems ?? 50;
 }
 
 function snapshotCurrentPlayerStateIntoProfile() {
   const g = activeGrade;
+  const activeW = playerState.activeWorldId || 1;
   activeProfilesMap[g] = {
-    rubies: playerState.rubies,
+    currencyVersion: 2,
+    rubies: playerState.worldsData?.[activeW]?.gems ?? 0,
+    diamonds: playerState.diamonds ?? 0,
+    academyPity: playerState.academyPity || 0,
+    academyUnlocks: playerState.academyUnlocks || [],
     equippedOutfit: playerState.equippedOutfit,
     equippedAura: playerState.equippedAura || 'none',
     equippedTitle: playerState.equippedTitle || 't_novice',
     preferredPet: playerState.preferredPet ?? 'auto',
     unlockedOutfits: playerState.unlockedOutfits,
-    activeWorldId: playerState.activeWorldId,
+    activeWorldId: activeW,
     worldsData: playerState.worldsData
   };
+}
+
+// === NEUE WÄHRUNGS-HELFER (4 WELT-EDELSTEINE + GLOBALE AKADEMIE-DIAMANTEN) ===
+export function getWorldGems(worldId = playerState.activeWorldId || 1) {
+  return Math.max(0, Number(playerState.worldsData?.[worldId]?.gems ?? 0));
+}
+
+export function addWorldGems(worldId, delta) {
+  const wData = playerState.worldsData?.[worldId];
+  if (!wData) return 0;
+  wData.gems = Math.max(0, (Number(wData.gems) || 0) + Number(delta));
+  if (worldId === playerState.activeWorldId) {
+    playerState.rubies = wData.gems;
+  }
+  saveState();
+  return wData.gems;
+}
+
+export function spendWorldGems(worldId, cost) {
+  const cur = getWorldGems(worldId);
+  if (cur < cost) return false;
+  addWorldGems(worldId, -cost);
+  return true;
+}
+
+export function awardWorldGems(baseAmount, worldId = playerState.activeWorldId || 1) {
+  const wId = worldId || playerState.activeWorldId || 1;
+  const multiplier = hasAllMedals(wId) ? 2 : 1;
+  const finalAmount = baseAmount * multiplier;
+  addWorldGems(wId, finalAmount);
+  return { finalAmount, doubled: multiplier === 2 };
+}
+
+// Abwärtskompatibler Alias, bis dungeon.js in Etappe 2 umgestellt ist
+export function awardRubies(baseAmount, worldId = null) {
+  return awardWorldGems(baseAmount, worldId || playerState.activeWorldId || 1);
+}
+
+export function getDiamonds() {
+  return Math.max(0, Number(playerState.diamonds ?? 0));
+}
+
+export function awardDiamonds(amount = 1) {
+  if (amount <= 0) return getDiamonds();
+  playerState.diamonds = getDiamonds() + Number(amount);
+  saveState();
+  return playerState.diamonds;
+}
+
+export function spendDiamonds(cost) {
+  if (getDiamonds() < cost) return false;
+  playerState.diamonds = getDiamonds() - Number(cost);
+  saveState();
+  return true;
+}
+
+export function hasAcademyUnlock(unlockId) {
+  return (playerState.academyUnlocks || []).includes(unlockId);
+}
+
+export function grantAcademyUnlock(unlockId) {
+  if (!Array.isArray(playerState.academyUnlocks)) playerState.academyUnlocks = [];
+  if (!playerState.academyUnlocks.includes(unlockId)) {
+    playerState.academyUnlocks.push(unlockId);
+    saveState();
+    return true;
+  }
+  return false;
 }
 
 export function getProfileProgressSummary(grade) {
@@ -218,19 +362,29 @@ export function getProfileProgressSummary(grade) {
   if (isTeacherMode) {
     try {
       const saved = JSON.parse(localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + g));
-      if (saved) prof = saved;
+      if (saved) prof = buildCleanSingleProfile(saved);
     } catch {}
   }
-  if (!prof || !prof.worldsData) return { stars: 0, pct: 0, rubies: 100 };
+  if (!prof || !prof.worldsData) {
+    return { stars: 0, pct: 0, diamonds: 0, gemsByWorld: { 1: 50, 2: 25, 3: 25, 4: 25 }, totalGems: 125, rubies: 50 };
+  }
   let stars = 0;
+  const gemsByWorld = {};
+  let totalGems = 0;
   [1, 2, 3, 4].forEach(wId => {
     const sObj = prof.worldsData[wId]?.stars || {};
     Object.values(sObj).forEach(v => { stars += Number(v) || 0; });
+    const gVal = Number(prof.worldsData[wId]?.gems ?? 0);
+    gemsByWorld[wId] = gVal;
+    totalGems += gVal;
   });
   return {
     stars,
     pct: Math.round((stars / 100) * 100),
-    rubies: prof.rubies ?? 100
+    diamonds: prof.diamonds ?? 0,
+    gemsByWorld,
+    totalGems,
+    rubies: totalGems
   };
 }
 
@@ -240,17 +394,15 @@ export function loadStudentIntoState(studentRecord) {
   const rawProg = studentRecord.progress || createInitialProgress();
   const defaultGrade = detectDefaultGradeFromPlanName(studentRecord.planName);
 
-  // Migration: Hat der Spielstand schon `profiles` (Neu) oder ist es ein bestehender Klasse-7-Spielstand (Alt)?
   if (rawProg.profiles && (rawProg.profiles[7] || rawProg.profiles[9])) {
     activeProfilesMap = {
       7: buildCleanSingleProfile(rawProg.profiles[7]),
       9: buildCleanSingleProfile(rawProg.profiles[9])
     };
   } else {
-    // Bestehender Spielstand bleibt zu 100 % erhalten!
     activeProfilesMap = {
-      7: defaultGrade === 7 ? buildCleanSingleProfile(rawProg) : createInitialProgress(),
-      9: defaultGrade === 9 ? buildCleanSingleProfile(rawProg) : createInitialProgress()
+      7: defaultGrade === 7 ? buildCleanSingleProfile(rawProg) : buildCleanSingleProfile(createInitialProgress(7)),
+      9: defaultGrade === 9 ? buildCleanSingleProfile(rawProg) : buildCleanSingleProfile(createInitialProgress(9))
     };
   }
 
@@ -258,17 +410,16 @@ export function loadStudentIntoState(studentRecord) {
   playerState.username = studentRecord.displayName;
   playerState.planName = studentRecord.planName;
   applyProfileIntoPlayerState(startGrade);
+  saveState(); // Speichert die einmalige Migration direkt sauber weg
 }
 
 export function switchGradeCampaign(targetGrade) {
   const g = Number(targetGrade) === 9 ? 9 : 7;
-
   if (isTeacherMode) {
-    saveState(); // Aktuelle Lehrer-Sandbox sichern
+    saveState();
     enterTeacherSandbox(g);
     return;
   }
-
   snapshotCurrentPlayerStateIntoProfile();
   applyProfileIntoPlayerState(g);
   saveState();
@@ -283,7 +434,8 @@ export function enterTeacherSandbox(grade = activeGrade || 7) {
   try { saved = JSON.parse(localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + g)); } catch {}
   const prog = buildCleanSingleProfile(saved);
   if (!saved) {
-    prog.rubies = 500;
+    [1, 2, 3, 4].forEach(w => { prog.worldsData[w].gems = 300; });
+    prog.diamonds = 25;
     prog.equippedOutfit = 'royal';
   }
 
@@ -300,6 +452,10 @@ export function clearActiveStudent() {
 }
 
 export function saveState() {
+  const activeW = playerState.activeWorldId || 1;
+  if (playerState.worldsData?.[activeW]) {
+    playerState.rubies = playerState.worldsData[activeW].gems ?? 0;
+  }
   snapshotCurrentPlayerStateIntoProfile();
   const currentProf = activeProfilesMap[activeGrade];
 
@@ -309,8 +465,6 @@ export function saveState() {
   }
 
   if (activeStudentAccount) {
-    // Abwärtskompatibel fürs Lehrer-Cockpit: Die Top-Level-Felder spiegeln immer die gerade aktive Klasse wider,
-    // während `profiles` BEIDE Jahrgänge (7 & 9) dauerhaft getrennt speichert!
     const payload = {
       ...currentProf,
       activeGrade,
@@ -335,8 +489,10 @@ export function teacherUnlockWorldItems(worldId) {
 
 export function teacherUnlockEverything100() {
   if (!isTeacherMode) return;
-  playerState.rubies += 2000;
+  playerState.diamonds = (playerState.diamonds || 0) + 50;
+  playerState.academyUnlocks = ['aura_prism', 'aura_tesla', 'aura_stardust', 't_prism', 't_polymath', 't_champion'];
   [1, 2, 3, 4].forEach(wId => {
+    playerState.worldsData[wId].gems = (playerState.worldsData[wId].gems || 0) + 1000;
     teacherUnlockWorldItems(wId);
     const starsObj = playerState.worldsData[wId].stars;
     Object.keys(starsObj).forEach(subId => { starsObj[subId] = 5; });
@@ -403,14 +559,6 @@ export function unlockTrophy(worldId, code) {
 export function hasAllMedals(worldId) {
   const masterId = `t${worldId}_master`;
   return (playerState.worldsData[worldId].medals || []).includes(masterId);
-}
-
-export function awardRubies(baseAmount, worldId = null) {
-  const multiplier = worldId && hasAllMedals(worldId) ? 2 : 1;
-  const finalAmount = baseAmount * multiplier;
-  playerState.rubies += finalAmount;
-  saveState();
-  return { finalAmount, doubled: multiplier === 2 };
 }
 
 export function getWorldStarsCount(worldId) {

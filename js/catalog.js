@@ -102,8 +102,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#5a8f29', grassAlt: '#639c2e', grassBoss: '#3f681c' },
       pet: SHARED_PETS[1],
       equipment: [
-        { id: 'eq_heart_1', isHeartBonus: true, name: 'Kelvin-Brustpanzer', icon: '🦺', effect: 'Erhöht deine maximalen Herzen in Welt 1 dauerhaft um +1!' },
-        { id: 'eq_streak_1', name: 'Bimetall-Ring', icon: '💍', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 1.' }
+        { id: 'eq_heart_1', isHeartBonus: true, sprite: 'eq_w1_armor', name: 'Kelvin-Lederrüstung', icon: '🦺', effect: 'Erhöht deine maximalen Herzen in Welt 1 dauerhaft um +1!' },
+        { id: 'eq_streak_1', sprite: 'eq_w1_ring', name: 'Bimetall-Goldring', icon: '💍', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 1.' }
       ],
       masterTrophy: { name: 'Goldenes Thermometer', icon: '🏆', effect: 'Doppelte Rubine in Welt 1!' },
       questions: QUESTIONS_W1
@@ -113,8 +113,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#7c4a27', grassAlt: '#8f562e', grassBoss: '#592e18' },
       pet: SHARED_PETS[2],
       equipment: [
-        { id: 'eq_heart_2', isHeartBonus: true, name: 'Thermos-Spiegelschild', icon: '🪞', effect: 'Erhöht deine maximalen Herzen in Welt 2 dauerhaft um +1!' },
-        { id: 'eq_streak_2', name: 'Infrarot-Amulett', icon: '📿', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 2.' }
+        { id: 'eq_heart_2', isHeartBonus: true, sprite: 'eq_w2_mirror', name: 'Thermos-Spiegelschild', icon: '🪞', effect: 'Erhöht deine maximalen Herzen in Welt 2 dauerhaft um +1!' },
+        { id: 'eq_streak_2', sprite: 'eq_w2_amulet', name: 'Infrarot-Rubinamulett', icon: '📿', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 2.' }
       ],
       masterTrophy: { name: 'Goldene Thermoskanne', icon: '🏆', effect: 'Doppelte Rubine in Welt 2!' },
       questions: QUESTIONS_W2
@@ -124,8 +124,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#2e6f73', grassAlt: '#388287', grassBoss: '#1e4d52' },
       pet: SHARED_PETS[3],
       equipment: [
-        { id: 'eq_heart_3', isHeartBonus: true, name: 'Titan-Brustplatte', icon: '🛡️', effect: 'Erhöht deine maximalen Herzen in Welt 3 dauerhaft um +1!' },
-        { id: 'eq_streak_3', name: 'Feder-Kompass', icon: '🧭', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 3.' }
+        { id: 'eq_heart_3', isHeartBonus: true, sprite: 'eq_w3_armor', name: 'Astral-Titanbrustplatte', icon: '🛡️', effect: 'Erhöht deine maximalen Herzen in Welt 3 dauerhaft um +1!' },
+        { id: 'eq_streak_3', sprite: 'eq_w3_jewel', name: 'Gravitations-Saphirring', icon: '💍', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 3.' }
       ],
       masterTrophy: { name: 'Goldener Federkraftmesser', icon: '🏆', effect: 'Doppelte Rubine in Welt 3!' },
       questions: QUESTIONS_W3
@@ -135,8 +135,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#697029', grassAlt: '#7c8532', grassBoss: '#494f1a' },
       pet: SHARED_PETS[4],
       equipment: [
-        { id: 'eq_heart_4', isHeartBonus: true, name: 'Gleichgewichts-Harnisch', icon: '⚔️', effect: 'Erhöht deine maximalen Herzen in Welt 4 dauerhaft um +1!' },
-        { id: 'eq_streak_4', name: 'Rollen-Talisman', icon: '⚙️', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 4.' }
+        { id: 'eq_heart_4', isHeartBonus: true, sprite: 'eq_w4_armor', name: 'Archimedes-Plattenharnisch', icon: '⚔️', effect: 'Erhöht deine maximalen Herzen in Welt 4 dauerhaft um +1!' },
+        { id: 'eq_streak_4', sprite: 'eq_w4_neck', name: 'Hebelkraft-Goldmedaillon', icon: '⚙️', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 4.' }
       ],
       masterTrophy: { name: 'Goldene Balkenwaage', icon: '🏆', effect: 'Doppelte Rubine in Welt 4!' },
       questions: QUESTIONS_W4
@@ -150,8 +150,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#5a8f29', grassAlt: '#639c2e', grassBoss: '#3f681c' },
       pet: SHARED_PETS[1],
       equipment: [
-        { id: 'eq_heart_1', isHeartBonus: true, name: 'Tachometer-Brustpanzer', icon: '🦺', effect: 'Erhöht deine maximalen Herzen in Welt 1 dauerhaft um +1!' },
-        { id: 'eq_streak_1', name: 'Chronometer-Ring', icon: '💍', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 1.' }
+        { id: 'eq_heart_1', isHeartBonus: true, sprite: 'eq_w1_armor', name: 'Tachometer-Lederpanzer', icon: '🦺', effect: 'Erhöht deine maximalen Herzen in Welt 1 dauerhaft um +1!' },
+        { id: 'eq_streak_1', sprite: 'eq_w1_ring', name: 'Chronometer-Goldring', icon: '💍', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 1.' }
       ],
       masterTrophy: { name: 'Goldener Chronometer', icon: '🏆', effect: 'Doppelte Rubine in Welt 1!' },
       questions: QUESTIONS_9_W1
@@ -161,8 +161,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#7c4a27', grassAlt: '#8f562e', grassBoss: '#592e18' },
       pet: SHARED_PETS[2],
       equipment: [
-        { id: 'eq_heart_2', isHeartBonus: true, name: 'Galilei-Schutzschild', icon: '🛡️', effect: 'Erhöht deine maximalen Herzen in Welt 2 dauerhaft um +1!' },
-        { id: 'eq_streak_2', name: 'Trägheits-Amulett', icon: '📿', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 2.' }
+        { id: 'eq_heart_2', isHeartBonus: true, sprite: 'eq_w2_shield', name: 'Galilei-Wappenschild', icon: '🛡️', effect: 'Erhöht deine maximalen Herzen in Welt 2 dauerhaft um +1!' },
+        { id: 'eq_streak_2', sprite: 'eq_w2_amulet', name: 'Trägheits-Rubinamulett', icon: '📿', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 2.' }
       ],
       masterTrophy: { name: 'Goldenes Fallrohr', icon: '🏆', effect: 'Doppelte Rubine in Welt 2!' },
       questions: QUESTIONS_9_W2
@@ -172,8 +172,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#2e6f73', grassAlt: '#388287', grassBoss: '#1e4d52' },
       pet: SHARED_PETS[3],
       equipment: [
-        { id: 'eq_heart_3', isHeartBonus: true, name: 'Lorentz-Harnisch', icon: '🛡️', effect: 'Erhöht deine maximalen Herzen in Welt 3 dauerhaft um +1!' },
-        { id: 'eq_streak_3', name: 'Oersted-Kompassring', icon: '🧭', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 3.' }
+        { id: 'eq_heart_3', isHeartBonus: true, sprite: 'eq_w3_armor', name: 'Lorentz-Silberharnisch', icon: '🛡️', effect: 'Erhöht deine maximalen Herzen in Welt 3 dauerhaft um +1!' },
+        { id: 'eq_streak_3', sprite: 'eq_w3_jewel', name: 'Oersted-Saphirring', icon: '💍', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 3.' }
       ],
       masterTrophy: { name: 'Goldener Hufeisenmagnet', icon: '🏆', effect: 'Doppelte Rubine in Welt 3!' },
       questions: QUESTIONS_9_W3
@@ -183,8 +183,8 @@ export const CATALOG_BY_GRADE = {
       palette: { grassMain: '#697029', grassAlt: '#7c8532', grassBoss: '#494f1a' },
       pet: SHARED_PETS[4],
       equipment: [
-        { id: 'eq_heart_4', isHeartBonus: true, name: 'Faraday-Käfigpanzer', icon: '⚔️', effect: 'Erhöht deine maximalen Herzen in Welt 4 dauerhaft um +1!' },
-        { id: 'eq_streak_4', name: 'Induktions-Spulenring', icon: '⚙️', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 4.' }
+        { id: 'eq_heart_4', isHeartBonus: true, sprite: 'eq_w4_armor', name: 'Faraday-Käfigpanzer', icon: '⚔️', effect: 'Erhöht deine maximalen Herzen in Welt 4 dauerhaft um +1!' },
+        { id: 'eq_streak_4', sprite: 'eq_w4_neck', name: 'Induktions-Goldmedaillon', icon: '⚙️', effect: 'Gibt +2 Extra-Rubine bei jeder richtigen Antwort-Serie in Welt 4.' }
       ],
       masterTrophy: { name: 'Goldener Transformator', icon: '🏆', effect: 'Doppelte Rubine in Welt 4!' },
       questions: QUESTIONS_9_W4

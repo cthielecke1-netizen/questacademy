@@ -1,6 +1,6 @@
 // js/app.js
 import { renderWardrobeScreen, stopWardrobePreview, enforceValidOutfit, TITLE_CATALOG } from './wardrobe.js';
-import { preloadAllAssets, spriteImg, CutSprites } from './sprites.js';
+import { preloadAllAssets, spriteImg, CutSprites, getWorldGemMeta } from './sprites.js';
 import { WORLD_CONTENT } from './catalog.js';
 import {
   ensureDemoClassIfEmpty,
@@ -34,7 +34,7 @@ import {
   activeGrade,
   switchGradeCampaign,
   getProfileProgressSummary,
-  unlockTrophy
+  unlockTrophy, getWorldGems, addWorldGems, getDiamonds, awardDiamonds
 } from './state.js';
 import {
   renderInventoryModal,
@@ -51,11 +51,12 @@ import {
   teacherDungeonUnlockAll,
   teacherDungeonInstantWin,
   SoundFX
-} from './dungeon.js?v=11';
+} from './dungeon.js?v=12';
 import {
   initTeacherDashboard,
   renderTeacherDashboard
 } from './teacher.js';
+import { openAcademyChestModal, ACADEMY_CHEST_COST, ACADEMY_EXCLUSIVE_REWARDS } from './academyChest.js';
 
 // Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
 const WORLD_BACKGROUNDS = {
@@ -362,10 +363,16 @@ export function openGradeCampaignModal(isInitialLogin = false) {
         </div>
         <div class="font-extrabold text-base text-white">${title}</div>
         <div class="text-xs text-slate-300 leading-snug">${topics}</div>
-        <div class="pt-2 border-t border-white/10 flex items-center justify-between text-xs font-bold">
-          <span class="text-amber-300">⭐ ${summary.stars} / 100 Sterne (${summary.pct}%)</span>
-          <span class="text-rose-300">💎 ${summary.rubies} Rubine</span>
-        </div>
+        <<div class="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+       <span class="text-amber-300">⭐ ${summary.stars} / 100 (${summary.pct}%)</span>
+       <span class="inline-flex items-center gap-2">
+         <span class="text-emerald-300">${spriteImg('icon_gem_1', '🟢', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[1] ?? 0}</span>
+         <span class="text-rose-300">${spriteImg('icon_gem_2', '🔴', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[2] ?? 0}</span>
+         <span class="text-sky-300">${spriteImg('icon_gem_3', '🔵', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[3] ?? 0}</span>
+         <span class="text-amber-300">${spriteImg('icon_gem_4', '🟡', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[4] ?? 0}</span>
+         <span class="text-cyan-200">${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 inline-block')}${summary.diamonds ?? 0}</span>
+       </span>
+     </div>
       </button>
     `;
   };
@@ -447,12 +454,10 @@ function ensureGradeSwitchButtons() {
 
 export function updateUI() {
   ensureGradeSwitchButtons();
-  // NEU: Lehrer-Tools & Cockpit-Button im Lehrer-Testmodus automatisch sichtbar schalten!
   document.getElementById('btn-teacher-tools')?.classList.toggle('hidden', !isTeacherMode);
   document.getElementById('btn-back-to-cockpit')?.classList.toggle('hidden', !isTeacherMode);
 
   enforceValidOutfit();
-  // ... Rest von updateUI() bleibt unverändert ...
   const outfitId = playerState.equippedOutfit || 'mage';
   const fallbackIcon = getCurrentAvatarIcon();
   const rankTitle = getRankAndTitle();
@@ -461,9 +466,36 @@ export function updateUI() {
   document.getElementById('topbar-avatar').innerHTML = spriteImg(`portrait_${outfitId}`, fallbackIcon, 'w-8 h-8');
   document.getElementById('topbar-name').textContent = playerState.username;
   document.getElementById('topbar-title').textContent = rankTitle;
-  document.getElementById('topbar-rubies').textContent = playerState.rubies;
+
+  const activeW = playerState.activeWorldId || 1;
+  const gemMeta = getWorldGemMeta(activeW);
+  const rubiesSpan = document.getElementById('topbar-rubies');
+  if (rubiesSpan) {
+    rubiesSpan.textContent = getWorldGems(activeW);
+    rubiesSpan.className = `font-extrabold ${gemMeta.textClass} text-xs sm:text-sm tabular-nums`;
+    if (rubiesSpan.parentElement) {
+      rubiesSpan.parentElement.title = `Welt ${activeW}: ${getWorldGems(activeW)} ${gemMeta.name}`;
+    }
+  }
   const rubyEl = document.getElementById('topbar-ruby-icon');
-  if (rubyEl) rubyEl.innerHTML = spriteImg('icon_ruby', '💎', 'w-5 h-5 inline-block');
+  if (rubyEl) rubyEl.innerHTML = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block');
+
+  // Globales Akademie-Diamanten-Abzeichen direkt neben dem Welt-Edelstein in der Top-Bar
+  let diamBtn = document.getElementById('btn-topbar-diamonds');
+  if (!diamBtn && rubiesSpan?.parentElement?.parentElement) {
+    diamBtn = document.createElement('button');
+    diamBtn.id = 'btn-topbar-diamonds';
+    diamBtn.type = 'button';
+    diamBtn.className = 'flex items-center gap-1 bg-slate-950/95 hover:bg-cyan-950/80 px-2.5 py-1.5 rounded-xl border border-cyan-400/50 shadow-inner shrink-0 transition';
+    diamBtn.title = 'Akademie-Diamanten – Tippen für die Große Akademie-Truhe!';
+    diamBtn.onclick = () => {
+      if (!isDungeonRunning()) openAcademyChestModal(openModal, updateUI);
+    };
+    rubiesSpan.parentElement.insertAdjacentElement('afterend', diamBtn);
+  }
+  if (diamBtn) {
+    diamBtn.innerHTML = `${spriteImg('icon_diamond', '💎', 'w-4 h-4 inline-block')}<span class="font-extrabold text-cyan-300 text-xs sm:text-sm tabular-nums">${getDiamonds()}</span>`;
+  }
 
   document.getElementById('hub-avatar').innerHTML = spriteImg(`portrait_${outfitId}`, fallbackIcon, 'w-16 h-16');
   document.getElementById('hub-rank-badge').textContent = rankTitle;
@@ -618,12 +650,47 @@ function renderWorlds() {
   if (!grid) return;
   grid.innerHTML = '';
 
+  let acadBanner = document.getElementById('academy-chest-world-banner');
+  if (!acadBanner && grid.parentElement) {
+    acadBanner = document.createElement('div');
+    acadBanner.id = 'academy-chest-world-banner';
+    grid.parentElement.insertBefore(acadBanner, grid);
+  }
+  if (acadBanner) {
+    const dCount = getDiamonds();
+    const ready = dCount >= ACADEMY_CHEST_COST;
+    acadBanner.className = 'mb-5 p-4 rounded-2xl border-2 bg-gradient-to-r from-cyan-950/85 via-indigo-950/80 to-slate-900/90 border-cyan-400/60 shadow-[0_6px_24px_rgba(34,211,238,0.18)] flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+    acadBanner.innerHTML = `
+      <div class="flex items-center gap-3.5">
+        <div class="w-12 h-12 rounded-xl bg-slate-950/90 border border-cyan-400/50 flex items-center justify-center shrink-0">
+          ${spriteImg('chest_gold', '🧰', 'w-9 h-9')}
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-extrabold text-sm sm:text-base text-white">🏛️ Große Akademie-Truhe</span>
+            <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 inline-flex items-center gap-1">
+              ${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 inline-block')} ${dCount} / ${ACADEMY_CHEST_COST} Diamanten
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mt-0.5">Querbeet-Wiederholungsfragen für exklusive Regenbogen- & Blitz-Auren, Titel und Meister-Joker!</p>
+        </div>
+      </div>
+      <button id="btn-worldmap-academy-chest" class="px-4 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm shrink-0 transition ${
+        ready ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-lg' : 'bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-cyan-500/40'
+      }">
+        ${ready ? '✨ Jetzt Truhe öffnen!' : '🏛️ Vorschau & Schätze'}
+      </button>
+    `;
+    acadBanner.querySelector('#btn-worldmap-academy-chest').onclick = () => openAcademyChestModal(openModal, updateUI);
+  }
+
   WORLDS.forEach(world => {
     const prog = getWorldProgress(world.id);
     const stars = getWorldStarsCount(world.id);
     const access = isWorldUnlocked(world.id);
     const st = WORLD_CARD_STYLES[world.id] || WORLD_CARD_STYLES[1];
     const bannerUrl = getWorldBiomeBannerDataUrl(world.id);
+    const wGem = getWorldGemMeta(world.id);
 
     const card = document.createElement('div');
     card.className = `rounded-2xl border-2 overflow-hidden transition duration-200 ${st.cardBorder} ${st.cardShadow} ${
@@ -642,9 +709,14 @@ function renderWorlds() {
           <span class="absolute top-2 left-2.5 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border backdrop-blur-sm ${st.badgeClass}">
             ${st.biomeLabel}
           </span>
-          <span class="absolute top-2 right-2.5 text-xs font-extrabold px-2 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/40 text-amber-300">
-            ⭐ ${stars}/25
-          </span>
+          <div class="absolute top-2 right-2.5 flex items-center gap-1.5">
+            <span class="text-xs font-extrabold px-2 py-0.5 rounded-full bg-slate-950/90 border ${wGem.borderClass} ${wGem.textClass} inline-flex items-center gap-1">
+              ${spriteImg(wGem.key, wGem.emoji, 'w-3.5 h-3.5 inline-block')} ${getWorldGems(world.id)}
+            </span>
+            <span class="text-xs font-extrabold px-2 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/40 text-amber-300">
+              ⭐ ${stars}/25
+            </span>
+          </div>
         </div>
       ` : ''}
 
@@ -786,12 +858,24 @@ function launchSublevel(worldId, subConfig) {
   showScreen('screen-dungeon');
   startDungeonRun(worldId, subConfig, (result) => {
     const wData = playerState.worldsData[worldId];
+    const gemMeta = getWorldGemMeta(worldId);
+    const gIcon = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block -mt-0.5');
+    const dIcon = spriteImg('icon_diamond', '💎', 'w-4 h-4 inline-block -mt-0.5');
     const newTrophies = [];
 
     if (result.victory) {
-      wData.stars[subConfig.id] = Math.max(wData.stars[subConfig.id] || 0, result.stars);
+      const prevStars = wData.stars[subConfig.id] || 0;
+      const newlyEarnedStars = Math.max(0, result.stars - prevStars);
+      wData.stars[subConfig.id] = Math.max(prevStars, result.stars);
 
-      // Alle passenden Trophäen prüfen & freischalten!
+      let bonusDiamonds = newlyEarnedStars;
+      if (subConfig.isBoss && !wData.bossDiamondClaimed) {
+        wData.bossDiamondClaimed = true;
+        bonusDiamonds += 2;
+      }
+      if (bonusDiamonds > 0) awardDiamonds(bonusDiamonds);
+      const totalRunDiamonds = bonusDiamonds + (result.diamondsEarned || 0);
+
       if (subConfig.index === 0) newTrophies.push(...unlockTrophy(worldId, 'sub1'));
       if (subConfig.isBoss)      newTrophies.push(...unlockTrophy(worldId, 'boss'));
       if (result.wrongAnswers === 0)    newTrophies.push(...unlockTrophy(worldId, 'no_wrong'));
@@ -824,7 +908,8 @@ function launchSublevel(worldId, subConfig) {
         `<div class="text-center py-1">
            <div class="text-3xl tracking-widest mb-1">${'⭐'.repeat(result.stars)}${'☆'.repeat(5 - result.stars)}</div>
            <div class="font-extrabold text-amber-300">${result.stars} von 5 Sternen erreicht!</div>
-           <div class="text-xs text-rose-300 mt-1">Gesammelte Rubine: <b>+${result.rubiesEarned} 💎</b></div>
+           <div class="text-xs ${gemMeta.textClass} mt-1">Gesammelte ${gemMeta.name}: <b>+${result.rubiesEarned} ${gIcon}</b></div>
+           ${totalRunDiamonds > 0 ? `<div class="text-xs text-cyan-300 font-extrabold mt-0.5">Neu verdiente Akademie-Diamanten: <b>+${totalRunDiamonds} ${dIcon}</b></div>` : ''}
          </div>
          ${trophiesBanner}
          <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-700">${criteriaHtml}</div>
@@ -833,7 +918,6 @@ function launchSublevel(worldId, subConfig) {
          </button>`
       );
     } else {
-      // Niederlage -> Schaltet die "Stehaufmännchen"-Trophäe (1x besiegt worden) frei!
       newTrophies.push(...unlockTrophy(worldId, 'defeated'));
 
       const defeatTrophyHtml = newTrophies.length
@@ -848,7 +932,7 @@ function launchSublevel(worldId, subConfig) {
 
       openModal(
         '💔 Keine Herzen mehr!',
-        `<p>Deine bisher gesammelten Streak-Rubine (<b>+${result.rubiesEarned} 💎</b>) bleiben gespeichert!</p>
+        `<p>Deine bisher gesammelten ${gemMeta.name} (<b>+${result.rubiesEarned} ${gIcon}</b>) bleiben gespeichert!</p>
          ${defeatTrophyHtml}
          <button id="btn-after-dungeon" class="w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-2.5 rounded-xl mt-2">
            Neuer Versuch
@@ -950,8 +1034,8 @@ document.getElementById('btn-teacher-tools').onclick = () => {
   }
 
   document.getElementById('cheat-rubies').onclick = () => {
-    playerState.rubies += 1000;
-    saveState();
+    addWorldGems(wId, 1000);
+    awardDiamonds(20);
     updateUI();
     closeModal();
   };
