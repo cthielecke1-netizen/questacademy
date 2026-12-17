@@ -8,7 +8,7 @@ import {
   awardRubies
 } from './state.js';
 import { CutSprites, preloadAllAssets, spriteImg } from './sprites.js';
-import { playChestOpeningAnimation } from './chestAnim.js';
+import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
 import { MusicEngine } from './music.js';
 
 /* ================= 1. RETRO WEB-AUDIO SOUND-ENGINE ================= */
@@ -641,19 +641,43 @@ function buildTilesForRoom(room, worldId, roomIdx, isFinal, isBossDungeon, doorT
   }
 
   const used = new Set([
-    `${mid},${mid}`, `${mid},1`, `${mid},${N - 2}`, `1,${mid}`, `${N - 2},${mid}`,
+    `${mid},${mid}`,
     ...extraUsed
   ]);
 
+  // Großzügige 3x3-Sicherheitszone vor allen 4 Raumtoren (N, S, W, O) sperren
+  for (let depth = 1; depth <= 3; depth++) {
+    for (let spread = -1; spread <= 1; spread++) {
+      used.add(`${mid + spread},${depth}`);           // Nord-Eingang (x: 5..7, y: 1..3)
+      used.add(`${mid + spread},${N - 1 - depth}`);   // Süd-Eingang  (x: 5..7, y: 9..11)
+      used.add(`${depth},${mid + spread}`);           // West-Eingang (x: 1..3, y: 5..7)
+      used.add(`${N - 1 - depth},${mid + spread}`);   // Ost-Eingang  (x: 9..11, y: 5..7)
+    }
+  }
+
+  // Auch Vorplätze vor Haus und Händlerzelt komplett von Truhen freihalten
+  if (room.house) {
+    for (let hx = 2; hx <= 4; hx++) { used.add(`${hx},4`); used.add(`${hx},5`); }
+  }
+  if (room.tent) {
+    for (let tx = 8; tx <= 11; tx++) { used.add(`${tx},4`); used.add(`${tx},5`); }
+  }
+
   function freeSpot(center = false) {
     const cands = [];
+    const pathFallback = [];
     const a = center ? 5 : 2, b = center ? 7 : N - 3;
     for (let y = a; y <= b; y++) {
       for (let x = a; x <= b; x++) {
-        if (['G', 'g', 'c', 'F', 'P', 'X'].includes(tiles[y][x]) && !used.has(`${x},${y}`)) cands.push({ tx: x, ty: y });
+        if (used.has(`${x},${y}`)) continue;
+        const t = tiles[y][x];
+        // Bevorzuge freie Flächen neben den Hauptwegen, damit Wege frei begehbar bleiben
+        if (['G', 'g', 'c', 'F', 'X'].includes(t)) cands.push({ tx: x, ty: y });
+        else if (t === 'P') pathFallback.push({ tx: x, ty: y });
       }
     }
-    const pick = cands[Math.floor(Math.random() * cands.length)] || { tx: 6, ty: 6 };
+    const pool = cands.length > 0 ? cands : pathFallback;
+    const pick = pool[Math.floor(Math.random() * pool.length)] || { tx: 3, ty: 9 };
     used.add(`${pick.tx},${pick.ty}`);
     return pick;
   }
@@ -766,6 +790,7 @@ function resolveEquippedPetForRun(worldId) {
 
 export async function startDungeonRun(worldId, subConfig, onFinish) {
   await preloadAllAssets();
+  await preloadChestGifs();
 
   onDungeonFinishCallback = onFinish;
   const wData = playerState.worldsData[worldId];
@@ -1589,21 +1614,20 @@ function refreshQuizHeader() {
 }
 
 function useScrollInQuiz() {
-  if (!timedOut && activeQuiz.inputLocked) return;
-  document.getElementById('quizCooldownNotice')?.remove();
   if (!GS || !activeQuiz || activeQuiz.answered || GS.scrollUsedInRun) return;
   const scrollCount = playerState.worldsData[GS.worldId]?.potions?.potion_scroll || 0;
   if (scrollCount <= 0) return;
 
   if (!consumePotion(GS.worldId, 'potion_scroll')) return;
 
-  // Timer sofort stoppen & 1x-pro-Unterlevel-Limit markieren!
+  // Timer & 5s-Lesesperre sofort aufheben und 1x-Level-Limit setzen
   clearQuizTimer();
   activeQuiz.inputLocked = false;
   document.getElementById('quizCooldownNotice')?.remove();
+
   GS.scrollUsedInRun = true;
   activeQuiz.answered = true;
-  activeQuiz.wasCorrect = true; // Gilt als richtig gelöst (kein Fehler, kein Mana-Abzug -> 5 Sterne gerettet!)
+  activeQuiz.wasCorrect = true;
   if (activeQuiz.lockKey && GS.lockedQuestions) delete GS.lockedQuestions[activeQuiz.lockKey];
   showToast(`Merksatz: ${activeQuiz.qObj.explanation}`, '📜');
 
@@ -1612,6 +1636,7 @@ function useScrollInQuiz() {
   const btns = document.querySelectorAll('#quizOptionsContainer .quiz-option');
   btns.forEach((b, i) => {
     b.disabled = true;
+    b.classList.remove('opacity-50', 'cursor-not-allowed');
     if (activeQuiz.opts[i].isCorrect) b.classList.add('correct');
   });
 
@@ -1631,6 +1656,9 @@ function useScrollInQuiz() {
 
 function answerQuiz(idx, timedOut = false) {
   if (!activeQuiz || activeQuiz.answered) return;
+  if (!timedOut && activeQuiz.inputLocked) return;
+  document.getElementById('quizCooldownNotice')?.remove();
+
   clearQuizTimer();
   activeQuiz.answered = true;
   if (activeQuiz.lockKey && GS.lockedQuestions) delete GS.lockedQuestions[activeQuiz.lockKey];
@@ -1654,7 +1682,7 @@ function answerQuiz(idx, timedOut = false) {
     GS.streak += 1;
     let streakGain = GS.streak >= 2 ? Math.min(8, GS.streak * 2) : 2;
     if (GS.hasStreakRing && GS.streak >= 2) streakGain += 2;
-    if (GS.activePetId === 'pet_griffin') streakGain += 1; // Uhrwerk-Tüftler: +1 Extra-Rubin!
+    if (GS.activePetId === 'pet_griffin') streakGain += 1;
     const res = awardRubies(streakGain, GS.worldId);
     GS.rubiesEarnedInRun += res.finalAmount;
     GS.pendingRubyPopup = { amount: res.finalAmount, doubled: res.doubled };
@@ -3175,10 +3203,11 @@ function renderInteriorRoom(ctx, room) {
     ctx.ellipse(cx + 16, cy + 28, 15, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.save();
-    if (room.mapChest.opened || GS.hasMap) ctx.filter = 'brightness(0.5) saturate(0.35)';
-    drawTileOrFallback(ctx, CutSprites.chest_wood || CutSprites.chest_iron, '#b45309', cx, cy + 2, 32, 30);
-    ctx.restore();
+    const isWoodOpen = room.mapChest.opened || GS.hasMap;
+    const woodSpr = isWoodOpen
+      ? (CutSprites.chest_wood_open || CutSprites.chest_wood || CutSprites.chest_iron)
+      : (CutSprites.chest_wood || CutSprites.chest_iron);
+    drawTileOrFallback(ctx, woodSpr, '#b45309', cx - 1, cy - 6, 34, 36);
 
     if (!room.mapChest.opened && !GS.hasMap && Math.hypot(GS.player.x - (cx + 16), GS.player.y - (cy + 16)) < 54) {
       drawPrompt(ctx, cx + 16, cy - 4, '[E] Rätsel-Truhe (Gratis-Karte)', '#fde047');
@@ -3309,12 +3338,12 @@ function renderCanvas() {
     if (room.chest) {
       const cx = room.chest.tx * 32, cy = room.chest.ty * 32;
       const isGold = room.chest.content.isGoldChest;
-      ctx.save();
-      if (room.chest.opened) ctx.filter = 'brightness(0.5) saturate(0.35)';
-      drawTileOrFallback(ctx, isGold ? CutSprites.chest_gold : CutSprites.chest_iron, '#d97706', cx, cy + 2, 32, 30);
-      ctx.restore();
+      const chestSpr = room.chest.opened
+        ? (isGold ? (CutSprites.chest_gold_open || CutSprites.chest_gold) : (CutSprites.chest_iron_open || CutSprites.chest_iron))
+        : (isGold ? CutSprites.chest_gold : CutSprites.chest_iron);
+      drawTileOrFallback(ctx, chestSpr, '#d97706', cx - 1, cy - 6, 34, 36);
       if (!room.chest.opened && Math.hypot(p.x - (cx + 16), p.y - (cy + 16)) < 48) {
-        drawPrompt(ctx, cx + 16, cy - 4, isGold ? '[E] Goldtruhe!' : '[E] Truhe öffnen', '#fde047');
+        drawPrompt(ctx, cx + 16, cy - 6, isGold ? '[E] Goldtruhe!' : '[E] Truhe öffnen', '#fde047');
       }
     }
 

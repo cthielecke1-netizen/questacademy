@@ -1,216 +1,557 @@
 // js/chestAnim.js
-// Zentrale Truhen-Öffnungs-Animation (Deckel klappt auf + Sound + Lichtstrahl + Item schwebt heraus!)
-import { RawImages } from './sprites.js';
+// Dekodiert die 3D-Truhen-GIFs (Holz, Eisen, Gold) einzelbildgenau:
+// - Frame 0 = geschlossene Truhe auf der Karte
+// - Frame 0..Ende = einmalige Öffnungs-Animation im Belohnungs-Overlay (bleibt offen stehen!)
+// - Letzter Frame = dauerhaft offene Truhe auf dem Spielfeld
 
-let styleInjected = false;
+import { CutSprites } from './sprites.js';
 
-function ensureChestStyles() {
-  if (styleInjected) return;
-  styleInjected = true;
-  const style = document.createElement('style');
-  style.textContent = `
-    @keyframes chestShake {
-      0%, 100% { transform: translateX(0) rotate(0deg) scale(1); }
-      15% { transform: translateX(-6px) rotate(-4deg) scale(1.03); }
-      30% { transform: translateX(6px) rotate(4deg) scale(1.03); }
-      45% { transform: translateX(-6px) rotate(-3deg) scale(1.05); }
-      60% { transform: translateX(6px) rotate(3deg) scale(1.06); }
-      75% { transform: translateX(-3px) rotate(-2deg) scale(1.08); }
-      90% { transform: translateX(3px) rotate(2deg) scale(1.1); }
+const CHEST_GIF_SOURCES = {
+  wood: ['./assets/3_3D.gif', './assets/chest_wood.gif'],
+  iron: ['./assets/3D_1.gif', './assets/chest_iron.gif'],
+  gold: ['./assets/3D_2.gif', './assets/chest_gold.gif']
+};
+
+const decodedChests = {
+  wood: null,
+  iron: null,
+  gold: null
+};
+
+let loadPromise = null;
+
+/* --- Kompletter, abhängigkeitsfreier GIF89a-Einzelbild-Decoder (iOS/Android/Desktop) --- */
+function lzwDecode(minCodeSize, data, pixelCount) {
+  const MAX_DICT = 4096;
+  const clearCode = 1 << minCodeSize;
+  const endCode = clearCode + 1;
+  const out = new Uint8Array(pixelCount);
+  const prefix = new Int32Array(MAX_DICT);
+  const suffix = new Uint8Array(MAX_DICT);
+  const stack = new Uint8Array(MAX_DICT + 1);
+
+  for (let i = 0; i < clearCode; i++) {
+    prefix[i] = -1;
+    suffix[i] = i;
+  }
+
+  let codeSize = minCodeSize + 1;
+  let codeMask = (1 << codeSize) - 1;
+  let available = clearCode + 2;
+  let oldCode = -1;
+  let first = 0;
+  let top = 0;
+  let datum = 0;
+  let bits = 0;
+  let dataPos = 0;
+  let outPos = 0;
+
+  while (outPos < pixelCount) {
+    if (top > 0) {
+      out[outPos++] = stack[--top];
+      continue;
     }
-    @keyframes lidPopOpen {
-      0%   { transform: translateY(0) scaleY(1); filter: brightness(1); }
-      40%  { transform: translateY(-26px) scaleY(0.82); filter: brightness(1.35); }
-      100% { transform: translateY(-34px) scaleY(0.68); filter: brightness(0.95); }
+    while (bits < codeSize && dataPos < data.length) {
+      datum |= data[dataPos++] << bits;
+      bits += 8;
     }
-    @keyframes itemRiseOut {
-      0%   { opacity: 0; transform: translateY(28px) scale(0.25); }
-      45%  { opacity: 1; transform: translateY(-48px) scale(1.22); }
-      70%  { opacity: 1; transform: translateY(-40px) scale(1.05); }
-      100% { opacity: 1; transform: translateY(-44px) scale(1.1); }
+    if (bits < codeSize) break;
+
+    let code = datum & codeMask;
+    datum >>>= codeSize;
+    bits -= codeSize;
+
+    if (code === clearCode) {
+      codeSize = minCodeSize + 1;
+      codeMask = (1 << codeSize) - 1;
+      available = clearCode + 2;
+      oldCode = -1;
+      continue;
     }
-    @keyframes glowPulse {
-      0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.75; }
-      50%      { transform: scale(1.16) rotate(12deg); opacity: 1; }
+    if (code === endCode || code > available) break;
+
+    if (oldCode === -1) {
+      out[outPos++] = suffix[code];
+      oldCode = code;
+      first = code;
+      continue;
     }
-    .chest-anim-shake { animation: chestShake 0.65s ease-in-out forwards; }
-    .chest-lid-open   { animation: lidPopOpen 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards; }
-    .chest-item-rise  { animation: itemRiseOut 0.65s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards; }
-    .chest-rays       { animation: glowPulse 2.2s ease-in-out infinite; }
-  `;
-  document.head.appendChild(style);
+
+    const inCode = code;
+    if (code === available) {
+      stack[top++] = first;
+      code = oldCode;
+    }
+    while (code >= clearCode) {
+      stack[top++] = suffix[code];
+      code = prefix[code];
+    }
+    first = suffix[code];
+    stack[top++] = first;
+
+    if (available < MAX_DICT) {
+      prefix[available] = oldCode;
+      suffix[available] = first;
+      available++;
+      if (available > codeMask && available < MAX_DICT) {
+        codeSize++;
+        codeMask = (1 << codeSize) - 1;
+      }
+    }
+    oldCode = inCode;
+  }
+  return out;
 }
 
-// Eigener kleiner WebAudio-Sound für Schloss-Rütteln -> Aufspringen -> Schatz-Fanfare!
-function playChestSequenceSound(soundFX, isJackpot = false) {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!window.__chestAudioCtx) window.__chestAudioCtx = new AudioCtx();
-    const ctx = window.__chestAudioCtx;
-    if (ctx.state === 'suspended') ctx.resume();
+// Entfernt den äußeren schwarzen GIF-Hintergrund per Rand-Flood-Fill (Schlüsselloch innen bleibt schwarz!)
+function removeOuterBlackBackground(rgba, w, h) {
+  const topLeftA = rgba[3];
+  const topMidA = rgba[((w >> 1) * 4) + 3];
+  const topRightA = rgba[((w - 1) * 4) + 3];
+  if (topLeftA === 0 || topMidA === 0 || topRightA === 0) return;
 
-    const playNote = (freq, dur, delay, type = 'square', vol = 0.08) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
-      g.gain.setValueAtTime(vol, ctx.currentTime + delay);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + dur);
-      osc.connect(g);
-      g.connect(ctx.destination);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + dur);
-    };
+  const isNearBlack = (idx4) => rgba[idx4] <= 18 && rgba[idx4 + 1] <= 18 && rgba[idx4 + 2] <= 18;
+  const isSoftEdge = (idx4) => rgba[idx4] <= 36 && rgba[idx4 + 1] <= 36 && rgba[idx4 + 2] <= 36;
 
-    // 1. Rütteln am Schloss (0.0s - 0.55s)
-    [140, 165, 150, 190, 230].forEach((f, i) => playNote(f, 0.07, i * 0.11, 'triangle', 0.07));
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0, tail = 0;
 
-    // 2. Schloss springt auf ("Klick-Plopp" bei 0.65s)
-    playNote(320, 0.08, 0.64, 'sawtooth', 0.09);
-    playNote(640, 0.10, 0.70, 'square', 0.09);
+  const trySeed = (x, y) => {
+    const p = y * w + x;
+    if (!visited[p] && isNearBlack(p * 4)) {
+      visited[p] = 1;
+      queue[tail++] = p;
+    }
+  };
 
-    // 3. Strahlende Schatz-Fanfare beim Aufsteigen des Items (ab 0.78s)
-    const notes = isJackpot
-      ? [523, 659, 784, 1046, 1318, 1568]
-      : [523, 587, 659, 784, 1046];
-    notes.forEach((f, i) => {
-      const isLast = i === notes.length - 1;
-      playNote(f, isLast ? 0.38 : 0.11, 0.78 + i * 0.085, 'square', 0.085);
-    });
-  } catch (_) {
-    if (soundFX?.chest) soundFX.chest();
+  for (let x = 0; x < w; x++) { trySeed(x, 0); trySeed(x, h - 1); }
+  for (let y = 0; y < h; y++) { trySeed(0, y); trySeed(w - 1, y); }
+
+  while (head < tail) {
+    const p = queue[head++];
+    rgba[p * 4 + 3] = 0;
+    const x = p % w;
+    const y = (p - x) / w;
+
+    const neighbors = [];
+    if (x > 0) neighbors.push(p - 1);
+    if (x < w - 1) neighbors.push(p + 1);
+    if (y > 0) neighbors.push(p - w);
+    if (y < h - 1) neighbors.push(p + w);
+
+    for (let i = 0; i < neighbors.length; i++) {
+      const np = neighbors[i];
+      if (visited[np]) continue;
+      const n4 = np * 4;
+      if (isNearBlack(n4)) {
+        visited[np] = 1;
+        queue[tail++] = np;
+      } else if (isSoftEdge(n4)) {
+        visited[np] = 1;
+        rgba[n4 + 3] = Math.min(rgba[n4 + 3], 135);
+      }
+    }
   }
 }
 
-// Schneidet die echte Truhe (1.png, 2.png oder 3.png) sauber in Deckel (oben) und Unterteil (unten)!
-function buildSplitChestDataUrls(tier = 'iron') {
-  const img = tier === 'gold' ? RawImages.chest3 : (tier === 'wood' ? RawImages.chest1 : RawImages.chest2);
-  if (!img) return null;
+function decodeGifFrames(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const header = String.fromCharCode(...bytes.subarray(0, 6));
+  if (header !== 'GIF87a' && header !== 'GIF89a') return null;
 
-  // In 1.png / 2.png / 3.png (256x256) beginnt die Truhe bei y=82, die Deckel-Fuge liegt exakt bei y=144!
-  const lidCanvas = document.createElement('canvas');
-  lidCanvas.width = 256; lidCanvas.height = 70;
-  const lctx = lidCanvas.getContext('2d');
-  lctx.imageSmoothingEnabled = false;
-  lctx.drawImage(img, 0, 78, 256, 70, 0, 0, 256, 70);
+  const width = bytes[6] | (bytes[7] << 8);
+  const height = bytes[8] | (bytes[9] << 8);
+  const packed = bytes[10];
+  const gctFlag = (packed & 0x80) !== 0;
+  const gctSize = 1 << ((packed & 0x07) + 1);
+  let pos = 13;
 
-  const baseCanvas = document.createElement('canvas');
-  baseCanvas.width = 256; baseCanvas.height = 112;
-  const bctx = baseCanvas.getContext('2d');
-  bctx.imageSmoothingEnabled = false;
-  bctx.drawImage(img, 0, 144, 256, 112, 0, 0, 256, 112);
+  let gct = null;
+  if (gctFlag) {
+    gct = bytes.subarray(pos, pos + gctSize * 3);
+    pos += gctSize * 3;
+  }
 
-  return {
-    lidUrl: lidCanvas.toDataURL(),
-    baseUrl: baseCanvas.toDataURL()
-  };
+  const compBuffer = new Uint8ClampedArray(width * height * 4);
+  const rawFrames = [];
+
+  let disposal = 0;
+  let transFlag = false;
+  let transIndex = 0;
+  let delayMs = 70;
+
+  while (pos < bytes.length) {
+    const intro = bytes[pos++];
+    if (intro === 0x3B) break; // GIF-Ende
+
+    if (intro === 0x21) {
+      const label = bytes[pos++];
+      if (label === 0xF9) {
+        const blockSize = bytes[pos++];
+        const gcePacked = bytes[pos];
+        disposal = (gcePacked >> 2) & 0x07;
+        transFlag = (gcePacked & 0x01) !== 0;
+        const delayCs = bytes[pos + 1] | (bytes[pos + 2] << 8);
+        delayMs = Math.max(35, (delayCs || 7) * 10);
+        transIndex = bytes[pos + 3];
+        pos += blockSize;
+        while (pos < bytes.length && bytes[pos] !== 0) pos += bytes[pos] + 1;
+        pos++;
+      } else {
+        while (pos < bytes.length) {
+          const subLen = bytes[pos++];
+          if (subLen === 0) break;
+          pos += subLen;
+        }
+      }
+      continue;
+    }
+
+    if (intro === 0x2C) {
+      const left = bytes[pos] | (bytes[pos + 1] << 8);
+      const top = bytes[pos + 2] | (bytes[pos + 3] << 8);
+      const fw = bytes[pos + 4] | (bytes[pos + 5] << 8);
+      const fh = bytes[pos + 6] | (bytes[pos + 7] << 8);
+      const imgPacked = bytes[pos + 8];
+      pos += 9;
+
+      const lctFlag = (imgPacked & 0x80) !== 0;
+      const interlaced = (imgPacked & 0x40) !== 0;
+      const lctSize = 1 << ((imgPacked & 0x07) + 1);
+      let colorTable = gct;
+      if (lctFlag) {
+        colorTable = bytes.subarray(pos, pos + lctSize * 3);
+        pos += lctSize * 3;
+      }
+
+      const minCodeSize = bytes[pos++];
+      const chunks = [];
+      let totalLen = 0;
+      while (pos < bytes.length) {
+        const subLen = bytes[pos++];
+        if (subLen === 0) break;
+        chunks.push(bytes.subarray(pos, pos + subLen));
+        totalLen += subLen;
+        pos += subLen;
+      }
+
+      const lzwData = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const c of chunks) { lzwData.set(c, offset); offset += c.length; }
+
+      const idxPixels = lzwDecode(minCodeSize, lzwData, fw * fh);
+      const prevCopy = disposal === 3 ? new Uint8ClampedArray(compBuffer) : null;
+
+      let rowMap = null;
+      if (interlaced) {
+        rowMap = new Int32Array(fh);
+        const starts = [0, 4, 2, 1];
+        const steps = [8, 8, 4, 2];
+        let srcRow = 0;
+        for (let pass = 0; pass < 4; pass++) {
+          for (let r = starts[pass]; r < fh; r += steps[pass]) {
+            rowMap[srcRow++] = r;
+          }
+        }
+      }
+
+      for (let sy = 0; sy < fh; sy++) {
+        const dy = top + (rowMap ? rowMap[sy] : sy);
+        if (dy < 0 || dy >= height) continue;
+        for (let sx = 0; sx < fw; sx++) {
+          const dx = left + sx;
+          if (dx < 0 || dx >= width) continue;
+          const cIdx = idxPixels[sy * fw + sx];
+          if (transFlag && cIdx === transIndex) continue;
+          const dst4 = (dy * width + dx) * 4;
+          const c3 = cIdx * 3;
+          if (colorTable && c3 + 2 < colorTable.length) {
+            compBuffer[dst4] = colorTable[c3];
+            compBuffer[dst4 + 1] = colorTable[c3 + 1];
+            compBuffer[dst4 + 2] = colorTable[c3 + 2];
+            compBuffer[dst4 + 3] = 255;
+          }
+        }
+      }
+
+      const cleanRgba = new Uint8ClampedArray(compBuffer);
+      removeOuterBlackBackground(cleanRgba, width, height);
+      rawFrames.push({ rgba: cleanRgba, delayMs });
+
+      if (disposal === 2) {
+        for (let py = top; py < top + fh && py < height; py++) {
+          for (let px = left; px < left + fw && px < width; px++) {
+            const d4 = (py * width + px) * 4;
+            compBuffer[d4] = compBuffer[d4 + 1] = compBuffer[d4 + 2] = compBuffer[d4 + 3] = 0;
+          }
+        }
+      } else if (disposal === 3 && prevCopy) {
+        compBuffer.set(prevCopy);
+      }
+
+      disposal = 0;
+      transFlag = false;
+      delayMs = 70;
+    }
+  }
+
+  if (!rawFrames.length) return null;
+
+  // Gemeinsame Bounding-Box über alle Frames bestimmen, damit geschlossen & offen exakt deckungsgleich sitzen
+  let minX = width, minY = height, maxX = 0, maxY = 0;
+  for (const fr of rawFrames) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (fr.rgba[(y * width + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) { minX = 0; minY = 0; maxX = width - 1; maxY = height - 1; }
+
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+
+  const frames = rawFrames.map(fr => {
+    const fullC = document.createElement('canvas');
+    fullC.width = width;
+    fullC.height = height;
+    fullC.getContext('2d').putImageData(new ImageData(fr.rgba, width, height), 0, 0);
+
+    const cropC = document.createElement('canvas');
+    cropC.width = cropW;
+    cropC.height = cropH;
+    cropC.getContext('2d').drawImage(fullC, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+    return { canvas: cropC, delayMs: fr.delayMs };
+  });
+
+  return frames;
 }
 
-/**
- * Spielt die Truhen-Öffnungs-Animation als Vollbild-Szene ab und löst am Ende `onComplete()` aus!
- * @param {Object} opts
- * @param {'wood'|'iron'|'gold'} opts.tier - Welche Truhe geöffnet wird
- * @param {string} opts.itemHtml - HTML des gewonnenen Items (z.B. spriteImg(...))
- * @param {string} opts.title - Name des gezogenen Gegenstands
- * @param {string} opts.subtitle - Kurzer Effekt-/Beschreibungstext
- * @param {string} [opts.badge] - Optionales Label oben (z.B. "NEUES ARTEFAKT!" oder "JACKPOT!")
- * @param {boolean} [opts.isJackpot] - Spielt längere Fanfare & stärkeres Goldleuchten
- * @param {Object} [opts.soundFX] - Optional SoundFX aus dungeon.js
- * @param {Function} [opts.onComplete] - Callback beim Klick auf "Einstecken / Weiter"
- */
-export function playChestOpeningAnimation({
+function syncChestsIntoCutSprites() {
+  ['wood', 'iron', 'gold'].forEach(tier => {
+    const frames = decodedChests[tier];
+    if (frames && frames.length > 0) {
+      CutSprites[`chest_${tier}`] = frames[0].canvas;
+      CutSprites[`chest_${tier}_open`] = frames[frames.length - 1].canvas;
+    }
+  });
+}
+
+async function fetchFirstAvailableGif(urls) {
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        const frames = decodeGifFrames(buf);
+        if (frames && frames.length > 0) return frames;
+      }
+    } catch {
+      // Nächsten Dateinamen probieren
+    }
+  }
+  return null;
+}
+
+export async function preloadChestGifs() {
+  if (!loadPromise) {
+    loadPromise = (async () => {
+      const [wood, iron, gold] = await Promise.all([
+        fetchFirstAvailableGif(CHEST_GIF_SOURCES.wood),
+        fetchFirstAvailableGif(CHEST_GIF_SOURCES.iron),
+        fetchFirstAvailableGif(CHEST_GIF_SOURCES.gold)
+      ]);
+      if (wood) decodedChests.wood = wood;
+      if (iron) decodedChests.iron = iron;
+      if (gold) decodedChests.gold = gold;
+    })();
+  }
+  await loadPromise;
+  syncChestsIntoCutSprites();
+}
+
+function playFallbackFanfare() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523, 659, 784, 1046].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.08);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime + idx * 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.08 + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.08);
+      osc.stop(ctx.currentTime + idx * 0.08 + 0.16);
+    });
+  } catch {}
+}
+
+export async function playChestOpeningAnimation({
   tier = 'iron',
-  itemHtml = '<span>🎁</span>',
-  title = 'Schatz gefunden!',
+  badge = 'SCHATZTRUHE GEÖFFNET!',
+  itemHtml = '🎁',
+  title = 'Belohnung!',
   subtitle = '',
-  badge = 'TRUHE GEÖFFNET!',
   isJackpot = false,
   soundFX = null,
-  onComplete = () => {}
-}) {
-  ensureChestStyles();
-  const split = buildSplitChestDataUrls(tier);
+  onComplete = null
+} = {}) {
+  await preloadChestGifs();
+
+  const existing = document.getElementById('chest-anim-overlay');
+  if (existing) existing.remove();
+
+  const frames = decodedChests[tier] || decodedChests.iron || decodedChests.gold || decodedChests.wood;
+  const themeStyles = tier === 'gold' || isJackpot
+    ? {
+        border: 'border-amber-400',
+        glow: 'shadow-[0_0_50px_rgba(251,191,36,0.45)]',
+        badgeBg: 'bg-amber-400 text-slate-950',
+        btn: 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+      }
+    : tier === 'wood'
+    ? {
+        border: 'border-amber-600/80',
+        glow: 'shadow-[0_0_36px_rgba(217,119,6,0.35)]',
+        badgeBg: 'bg-amber-500/25 text-amber-200 border border-amber-400/50',
+        btn: 'bg-amber-600 hover:bg-amber-500 text-white'
+      }
+    : {
+        border: 'border-sky-400/80',
+        glow: 'shadow-[0_0_40px_rgba(56,189,248,0.35)]',
+        badgeBg: 'bg-sky-500/25 text-sky-200 border border-sky-400/50',
+        btn: 'bg-emerald-600 hover:bg-emerald-500 text-white'
+      };
 
   const overlay = document.createElement('div');
-  overlay.className = 'fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 select-none';
-
-  const glowColor = tier === 'gold' || isJackpot
-    ? 'from-amber-400/45 via-yellow-500/20 to-transparent'
-    : 'from-cyan-400/35 via-indigo-500/15 to-transparent';
+  overlay.id = 'chest-anim-overlay';
+  overlay.className = 'fixed inset-0 z-[90] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 select-none';
 
   overlay.innerHTML = `
-    <div class="w-full max-w-sm bg-slate-900/95 border-2 ${tier === 'gold' ? 'border-amber-400' : 'border-indigo-400/70'} rounded-3xl p-6 text-center shadow-2xl relative overflow-hidden">
-      <div id="ca-badge" class="text-[11px] font-extrabold uppercase tracking-widest ${tier === 'gold' ? 'text-amber-300' : 'text-cyan-300'} mb-2 opacity-80">
-        🔒 Schloss wird geknackt...
-      </div>
-
-      <!-- Bühne für Truhe, Lichtkegel & aufsteigendes Item -->
-      <div class="relative w-52 h-52 mx-auto flex items-end justify-center pb-4">
-        <!-- Lichtschein aus dem Inneren (erst unsichtbar, blitzt beim Öffnen auf!) -->
-        <div id="ca-glow" class="hidden chest-rays absolute inset-2 rounded-full bg-radial bg-gradient-to-t ${glowColor} blur-md pointer-events-none"></div>
-
-        <!-- Aufsteigendes Item aus der Truhe -->
-        <div id="ca-item-slot" class="hidden absolute z-30 left-1/2 -translate-x-1/2 bottom-20 pointer-events-none">
-          <div class="bg-slate-950/85 border-2 ${tier === 'gold' ? 'border-amber-300 shadow-amber-400/40' : 'border-cyan-300 shadow-cyan-400/30'} shadow-xl rounded-2xl p-3 flex items-center justify-center">
-            ${itemHtml}
-          </div>
-        </div>
-
-        <!-- Zweiteilige Truhe (Deckel + dunkler Innenraum + Unterteil) -->
-        <div id="ca-chest-wrap" class="chest-anim-shake relative w-36 flex flex-col items-center">
-          ${split ? `
-            <img id="ca-lid" src="${split.lidUrl}" class="w-36 block relative z-20 transition-transform" style="image-rendering:pixelated;" alt="" />
-            <div id="ca-interior" class="hidden w-32 h-5 -mt-2 mb-0.5 bg-gradient-to-t from-amber-300 via-yellow-200 to-white rounded-sm shadow-[0_0_24px_#fde047] z-10"></div>
-            <img id="ca-base" src="${split.baseUrl}" class="w-36 block -mt-1 relative z-20" style="image-rendering:pixelated;" alt="" />
-          ` : `<div class="text-7xl">🧰</div>`}
+    <div class="w-full max-w-sm bg-slate-900/95 border-2 ${themeStyles.border} ${themeStyles.glow} rounded-3xl p-5 text-center space-y-3 relative overflow-hidden">
+      <div id="chest-loot-header" class="opacity-0 translate-y-3 transition-all duration-500 space-y-2">
+        <span class="inline-block px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider ${themeStyles.badgeBg}">
+          ${badge}
+        </span>
+        <div id="chest-loot-item" class="mx-auto w-20 h-20 rounded-2xl bg-slate-950/90 border border-amber-400/60 shadow-[0_0_24px_rgba(251,191,36,0.35)] flex items-center justify-center scale-75 transition-transform duration-500">
+          ${itemHtml}
         </div>
       </div>
 
-      <!-- Text & Weiter-Button (erscheinen nach dem Aufspringen!) -->
-      <div id="ca-info" class="opacity-0 transition-opacity duration-300 space-y-1.5 mt-1">
-        <div class="font-extrabold text-lg text-white">${title}</div>
-        <div class="text-xs text-slate-300 leading-relaxed">${subtitle}</div>
+      <div class="relative mx-auto w-44 h-44 flex items-center justify-center">
+        <div id="chest-light-burst" class="absolute inset-4 rounded-full bg-amber-400/0 blur-2xl transition-all duration-500 pointer-events-none"></div>
+        <canvas id="chest-gif-canvas" width="200" height="200" class="w-40 h-40 relative z-10"></canvas>
       </div>
 
-      <button id="ca-btn-done" class="hidden mt-5 w-full py-2.5 rounded-xl font-extrabold text-sm shadow-lg transition ${
-        tier === 'gold' ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-      }">
-        ✨ Einstecken & Weiter
+      <div id="chest-loot-text" class="opacity-0 translate-y-2 transition-all duration-500 space-y-1">
+        <h3 class="text-lg font-extrabold text-white">${title}</h3>
+        <p class="text-xs text-slate-300 leading-relaxed">${subtitle}</p>
+      </div>
+
+      <button id="btn-chest-collect" type="button" class="opacity-0 pointer-events-none w-full py-3 rounded-xl font-extrabold text-sm transition shadow-lg ${themeStyles.btn}">
+        ✨ Einsammeln & Weiter
       </button>
     </div>
   `;
 
   document.body.appendChild(overlay);
-  playChestSequenceSound(soundFX, isJackpot || tier === 'gold');
 
-  // Nach 660 ms (Ende des Rüttelns): Deckel springt auf & Item schwebt heraus!
-  setTimeout(() => {
-    const lid = overlay.querySelector('#ca-lid');
-    const interior = overlay.querySelector('#ca-interior');
-    const glow = overlay.querySelector('#ca-glow');
-    const itemSlot = overlay.querySelector('#ca-item-slot');
-    const badgeEl = overlay.querySelector('#ca-badge');
-    const infoEl = overlay.querySelector('#ca-info');
-    const btnDone = overlay.querySelector('#ca-btn-done');
+  const canvas = overlay.querySelector('#chest-gif-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
 
-    if (lid) lid.classList.add('chest-lid-open');
-    if (interior) interior.classList.remove('hidden');
-    if (glow) glow.classList.remove('hidden');
-    if (itemSlot) {
-      itemSlot.classList.remove('hidden');
-      itemSlot.classList.add('chest-item-rise');
-    }
-    if (badgeEl) badgeEl.textContent = `✨ ${badge}`;
-    if (infoEl) infoEl.classList.remove('opacity-0');
-    if (btnDone) btnDone.classList.remove('hidden');
-  }, 660);
-
-  const finish = () => {
-    if (!overlay.parentNode) return;
-    overlay.remove();
-    onComplete();
+  const drawChestCanvas = (srcCanvas) => {
+    if (!srcCanvas) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const scale = Math.min((canvas.width - 16) / srcCanvas.width, (canvas.height - 16) / srcCanvas.height);
+    const dw = Math.round(srcCanvas.width * scale);
+    const dh = Math.round(srcCanvas.height * scale);
+    const dx = Math.round((canvas.width - dw) / 2);
+    const dy = Math.round(canvas.height - dh - 8);
+    ctx.drawImage(srcCanvas, dx, dy, dw, dh);
   };
 
-  overlay.querySelector('#ca-btn-done').onclick = finish;
+  let closed = false;
+  let readyToClose = false;
+  const finish = () => {
+    if (closed || !readyToClose) return;
+    closed = true;
+    window.removeEventListener('keydown', onKey);
+    overlay.remove();
+    onComplete?.();
+  };
+
+  const onKey = (e) => {
+    if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      finish();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  overlay.querySelector('#btn-chest-collect').onclick = finish;
+
+  const revealLootUI = () => {
+    if (soundFX?.chest) soundFX.chest();
+    else playFallbackFanfare();
+
+    overlay.querySelector('#chest-light-burst')?.classList.replace('bg-amber-400/0', 'bg-amber-400/30');
+    const hdr = overlay.querySelector('#chest-loot-header');
+    const itm = overlay.querySelector('#chest-loot-item');
+    const txt = overlay.querySelector('#chest-loot-text');
+    const btn = overlay.querySelector('#btn-chest-collect');
+
+    hdr?.classList.remove('opacity-0', 'translate-y-3');
+    itm?.classList.remove('scale-75');
+    itm?.classList.add('scale-100');
+    txt?.classList.remove('opacity-0', 'translate-y-2');
+
+    setTimeout(() => {
+      readyToClose = true;
+      btn?.classList.remove('opacity-0', 'pointer-events-none');
+    }, 320);
+  };
+
+  // Einmalige GIF-Abspielsequenz von Frame 0 (zu) bis letzter Frame (offen!)
+  if (frames && frames.length > 0) {
+    drawChestCanvas(frames[0].canvas);
+    let idx = 0;
+    let lootShown = false;
+    const triggerAt = Math.max(1, Math.floor(frames.length * 0.72));
+
+    const playNext = () => {
+      if (closed) return;
+      drawChestCanvas(frames[idx].canvas);
+
+      if (!lootShown && idx >= triggerAt) {
+        lootShown = true;
+        revealLootUI();
+      }
+
+      if (idx < frames.length - 1) {
+        const wait = frames[idx].delayMs || 65;
+        idx++;
+        setTimeout(playNext, wait);
+      } else if (!lootShown) {
+        lootShown = true;
+        revealLootUI();
+      }
+    };
+
+    setTimeout(playNext, 160);
+  } else {
+    // Fallback, falls GIFs noch nicht im assets-Ordner liegen
+    const fallbackSpr = CutSprites[`chest_${tier}`] || CutSprites.chest_iron;
+    drawChestCanvas(fallbackSpr);
+    setTimeout(revealLootUI, 220);
+  }
 }
