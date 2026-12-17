@@ -3332,18 +3332,28 @@ function renderCanvas() {
       }
     }
 
-    // Begehbares Händlerzelt auf eigenem Vorplatz zeichnen
-    // Begehbares Händlerzelt deutlich größer & präsenter zeichnen (96x92 px statt 68x68 px)
+    // Begehbares Händlerzelt mit passgenauem isometrischen Schatten & sauberem Vorplatz
     if (room.tent) {
       const mx = room.tent.tx * 32, my = room.tent.ty * 32;
       const themeNow = CutSprites.worldThemes?.[GS.worldId] || {};
-      drawTileOrFallback(ctx, themeNow.path || CutSprites.tile_path, '#8b6843', mx, my + 32, 32, 32);
-      drawTileOrFallback(ctx, themeNow.path || CutSprites.tile_path, '#8b6843', mx + 32, my + 32, 32, 32);
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      // Vorplatz-Platten direkt VOR den Zelteingang legen (y + 64), nicht halb unter das Zelt
+      drawTileOrFallback(ctx, themeNow.path || CutSprites.tile_path, '#8b6843', mx, my + 64, 32, 32);
+      drawTileOrFallback(ctx, themeNow.path || CutSprites.tile_path, '#8b6843', mx + 32, my + 64, 32, 32);
+
+      // Weicher, leicht schräger Bodenschatten exakt unter dem Zeltkörper (kein überstehender Teller mehr!)
+      ctx.save();
+      ctx.translate(mx + 31, my + 46);
+      ctx.rotate(-0.08);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
       ctx.beginPath();
-      ctx.ellipse(mx + 32, my + 60, 41, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 39, 13, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 30, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       drawTileOrFallback(ctx, CutSprites.tent_exterior, '#b91c1c', mx - 16, my - 26, 96, 92);
 

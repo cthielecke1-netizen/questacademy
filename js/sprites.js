@@ -427,21 +427,6 @@ function twoToneTint(srcCanvas, darkHex, midHex, lightHex) {
   return c;
 }
 
-// Erzeugt ein scharfes 32x32-Tile auf einem echten 16x16-Retro-Pixelraster (1 Einheit = 2x2 Pixel)
-function createGrid16Canvas(drawFn) {
-  const c = document.createElement('canvas');
-  c.width = 32;
-  c.height = 32;
-  const ctx = c.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  const p = (x, y, w, h, col) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
-  };
-  drawFn(p, ctx);
-  return c;
-}
-
 // Erzeugt ein 36x44 großes 2.5D-Objekt (18x22 Pixelraster bei Scale 2) für Kakteen, Kristalltürme & Säulen
 function createTallProp(rows, pal) {
   const c = document.createElement('canvas');
@@ -464,6 +449,130 @@ function stampPixelGear(canvas, cx, cy, outerCol, innerCol, holeCol) {
   p(-3, -1, 6, 2, outerCol);
   p(-2, -2, 4, 4, innerCol);
   p(-1, -1, 2, 2, holeCol);
+}
+
+// Klassischer 16x16-Helper bleibt als Fallback für ältere Aufrufe erhalten
+function createGrid16Canvas(drawFn) {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const p = (x, y, w, h, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
+  };
+  drawFn(p, ctx);
+  return c;
+}
+
+/* === HD-PIXEL-ART-GENERATOR (ECHTE 1x1-PIXEL AUF 32x32 & 36x44 WIE IN WELT 1) === */
+function seededRand(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function createHDTile32(drawFn, w = 32, h = 32) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const px = (x, y, col) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    ctx.fillStyle = col;
+    ctx.fillRect(x | 0, y | 0, 1, 1);
+  };
+  const rect = (x, y, rw, rh, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x | 0, y | 0, rw | 0, rh | 0);
+  };
+  drawFn(px, rect, ctx, c);
+  return c;
+}
+
+function distToSegment(px, py, ax, ay, bx, by) {
+  const vx = bx - ax, vy = by - ay;
+  const wx = px - ax, wy = py - ay;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (wx * vx + wy * vy) / len2));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+// Zeichnet einen facettierten Kristall mit scharfer 1px-Außenkontur & Glanzkante
+function drawFacetedShard(px, poly, ridgeTopX, ridgeBotX, cols, w = 36, h = 44) {
+  let minY = h, maxY = 0;
+  poly.forEach(([, py]) => { if (py < minY) minY = py; if (py > maxY) maxY = py; });
+  const spanY = Math.max(1, maxY - minY);
+
+  for (let y = Math.max(0, Math.floor(minY) - 1); y <= Math.min(h - 1, Math.ceil(maxY) + 1); y++) {
+    for (let x = 0; x < w; x++) {
+      if (!pointInPoly(x + 0.5, y + 0.5, poly)) continue;
+      const isEdge =
+        !pointInPoly(x - 0.5, y + 0.5, poly) ||
+        !pointInPoly(x + 1.5, y + 0.5, poly) ||
+        !pointInPoly(x + 0.5, y - 0.5, poly) ||
+        !pointInPoly(x + 0.5, y + 1.5, poly);
+
+      if (isEdge) {
+        px(x, y, cols.outline);
+      } else {
+        const tY = (y - minY) / spanY;
+        const rX = ridgeTopX + (ridgeBotX - ridgeTopX) * tY;
+        if (Math.abs(x - rX) < 0.6) {
+          px(x, y, tY < 0.55 ? cols.gleam : cols.bright);
+        } else if (x < rX) {
+          px(x, y, tY < 0.35 ? cols.gleam : cols.bright);
+        } else {
+          px(x, y, tY > 0.65 ? cols.deep : cols.mid);
+        }
+      }
+    }
+  }
+}
+
+// Zeichnet ein fein detailliertes 1px-Zahnrad (mit Zähnen, Schattierung, 1px-Kontur & Achse)
+function drawFineGear(canvas, cx, cy, rOuter, rInner, teeth, cols) {
+  const ctx = canvas.getContext('2d');
+  const maxR = Math.ceil(rOuter + 2);
+  for (let dy = -maxR; dy <= maxR; dy++) {
+    for (let dx = -maxR; dx <= maxR; dx++) {
+      const x = Math.round(cx + dx);
+      const y = Math.round(cy + dy);
+      if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) continue;
+      const dist = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      const wave = Math.cos(ang * teeth);
+      const effR = wave > 0.12 ? rOuter : rInner;
+
+      if (dist <= effR + 0.45) {
+        if (dist <= 1.35) {
+          ctx.fillStyle = cols.hole;
+        } else if (dist <= 2.25 || dist >= effR - 0.55) {
+          ctx.fillStyle = cols.outline;
+        } else if (Math.abs(dist - (rInner - 1.3)) < 0.48) {
+          ctx.fillStyle = cols.dark;
+        } else {
+          ctx.fillStyle = (dx + dy < -1.2) ? cols.light : (dx + dy > 1.5 ? cols.dark : cols.main);
+        }
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
 }
 
 function buildWorldBiomeSprites() {
@@ -495,98 +604,258 @@ function buildWorldBiomeSprites() {
     dgGateLocked: CutSprites.gate_locked
   };
 
-  // === WELT 2: Sonnen-Wüste & Glühende Magma-Schmiede (Thermodynamik II) ===
-  const w2Ground = createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#d99b52');
-    p(2, 3, 4, 1, '#e8b36b'); p(9, 2, 5, 1, '#c4833b');
-    p(1, 9, 5, 1, '#c4833b'); p(8, 10, 5, 1, '#e8b36b');
-    p(4, 14, 6, 1, '#c4833b'); p(12, 6, 3, 1, '#e8b36b');
-  });
-  const w2Tuft = createGrid16Canvas((p, ctx) => {
-    ctx.drawImage(w2Ground, 0, 0);
-    p(3, 6, 4, 2, '#b8732e'); p(4, 5, 3, 1, '#f2c57c');
-    p(10, 11, 3, 2, '#9e5e21'); p(11, 10, 2, 1, '#e8b36b');
-  });
-  const w2Detail = createGrid16Canvas((p, ctx) => {
-    ctx.drawImage(w2Ground, 0, 0);
-    // Trockenrisse + kleine Feuerblüte
-    p(3, 4, 4, 1, '#9c5a22'); p(6, 5, 1, 3, '#9c5a22'); p(7, 7, 3, 1, '#9c5a22');
-    p(10, 10, 3, 3, '#b91c1c'); p(11, 9, 1, 5, '#f97316'); p(9, 11, 5, 1, '#f97316'); p(11, 11, 1, 1, '#fef08a');
-  });
-  const w2Path = createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#8c4422');
-    p(1, 1, 6, 6, '#b86236'); p(8, 1, 7, 6, '#ad592f');
-    p(1, 8, 9, 7, '#ad592f'); p(11, 8, 4, 7, '#b86236');
-    p(2, 2, 4, 1, '#cf7a4c'); p(9, 9, 3, 1, '#cf7a4c');
-  });
-  const w2LavaFrames = Array.from({ length: 8 }, (_, f) => createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#7f1d1d');
-    p(1, 1, 14, 14, '#b91c1c');
-    for (let y = 2; y < 14; y += 4) {
-      const shift = (f + y) % 8;
-      p(1 + shift, y, 5, 2, '#ea580c');
-      p(2 + (shift % 6), y, 3, 1, '#facc15');
+  // =========================================================================
+  // WELT 2: SONNEN-WÜSTE & MAGMA-SCHMIEDE (Echte 32x32 / 36x44 Pixel-Art)
+  // =========================================================================
+  const w2Ground = createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#d89b52');
+    const rnd = seededRand(202);
+    // Nahtlose, sanft geschwungene 1px-Sandwellen (Periode exakt 32 px -> kein Übergang sichtbar!)
+    for (let x = 0; x < 32; x++) {
+      const y1 = (7 + Math.round(Math.sin((x / 32) * Math.PI * 2) * 2)) & 31;
+      const y2 = (23 + Math.round(Math.sin(((x + 14) / 32) * Math.PI * 2) * 2)) & 31;
+      px(x, y1, '#e4ae68');
+      px(x, (y1 + 1) & 31, '#cb8c45');
+      px(x, y2, '#e2ab65');
+      px(x, (y2 + 1) & 31, '#c98a43');
     }
-    const bx = 3 + ((f * 3) % 9), by = 3 + ((7 - f) % 8);
-    p(bx, by, 2, 2, '#fde047');
-    if (f % 2 === 0) p(bx, by, 1, 1, '#ffffff');
+    for (let i = 0; i < 28; i++) {
+      const gx = Math.floor(rnd() * 32), gy = Math.floor(rnd() * 32);
+      px(gx, gy, i % 2 === 0 ? '#eab875' : '#c4853e');
+    }
+  });
+
+  const w2Tuft = createHDTile32((px, rect, ctx) => {
+    ctx.drawImage(w2Ground, 0, 0);
+    // Kleine Wüstendüne + feine trockene Wüstengras-Halme mit 1px-Schatten
+    const blades = [
+      [11, 19, -2, -5], [13, 20, -1, -6], [15, 20, 0, -7], [17, 20, 2, -6], [19, 19, 3, -4]
+    ];
+    rect(10, 20, 11, 2, '#b57432');
+    blades.forEach(([bx, by, dx, dy]) => {
+      for (let s = 0; s <= 5; s++) {
+        const t = s / 5;
+        const x = Math.round(bx + dx * t);
+        const y = Math.round(by + dy * t);
+        px(x, y, s === 0 ? '#5c3415' : (s < 3 ? '#9a5b25' : (s < 5 ? '#d99b43' : '#fef08a')));
+      }
+    });
+  });
+
+  const w2Detail = createHDTile32((px, rect, ctx) => {
+    ctx.drawImage(w2Ground, 0, 0);
+    // Feine Wüstenblüten & kleine Kieselsteine (analog zu den Blumenwiesen in Welt 1)
+    const drawDesertFlower = (fx, fy, petalCol) => {
+      px(fx, fy + 2, '#9e6227');
+      px(fx - 1, fy + 1, '#15803d'); px(fx + 1, fy + 1, '#16a34a');
+      px(fx - 1, fy, petalCol); px(fx + 1, fy, petalCol);
+      px(fx, fy - 1, petalCol); px(fx, fy + 1, petalCol);
+      px(fx, fy, '#fef08a');
+    };
+    drawDesertFlower(9, 11, '#f97316');
+    drawDesertFlower(22, 20, '#e11d48');
+    drawDesertFlower(14, 24, '#fb923c');
+    // Kleiner Kiesel
+    rect(21, 9, 3, 2, '#8c5327'); px(21, 9, '#cfa06b');
+  });
+
+  // 100 % NAHTLOSER Wüsten-Sandsteinweg (keine Rahmenlinien an den Kachelrändern!)
+  const w2Path = createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#b06337');
+    const rnd = seededRand(209);
+    // Sanft versetztes Naturstein-Pflaster (modulo 32 nahtlos in alle 4 Richtungen!)
+    for (let row = 0; row < 4; row++) {
+      const yJoint = row * 8 + 7;
+      const xOff = (row % 2) * 8;
+      for (let x = 0; x < 32; x++) {
+        if ((x + row * 3) % 5 !== 0) px(x, yJoint, '#99522a');
+        if ((x + row * 5) % 4 !== 0) px(x, (yJoint + 1) & 31, '#bf7143');
+      }
+      for (let col = 0; col < 2; col++) {
+        const xJoint = (xOff + col * 16 + 7) & 31;
+        for (let dy = 0; dy < 7; dy++) {
+          const y = row * 8 + dy;
+          px(xJoint, y, '#99522a');
+          px((xJoint + 1) & 31, y, '#bd6f41');
+        }
+      }
+    }
+    for (let i = 0; i < 42; i++) {
+      px(Math.floor(rnd() * 32), Math.floor(rnd() * 32), i % 2 === 0 ? '#c47749' : '#a15830');
+    }
+  });
+
+  const w2LavaFrames = Array.from({ length: 8 }, (_, f) => createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#7f1d1d');
+    const phase = (f / 8) * Math.PI * 2;
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const v = Math.sin((x / 32) * Math.PI * 4 + phase) + Math.cos((y / 32) * Math.PI * 4 - phase * 0.5);
+        if (v > 1.15) px(x, y, '#fde047');
+        else if (v > 0.45) px(x, y, '#f97316');
+        else if (v > -0.35) px(x, y, '#dc2626');
+        else if (v < -1.2) px(x, y, '#450a0a');
+      }
+    }
+    const bx = (7 + f * 3) & 31, by = (11 + (8 - f) * 2) & 31;
+    rect(bx, by, 2, 2, '#fef08a'); px(bx, by, '#ffffff');
   }));
-  const w2Cactus = createTallProp([
-    '.......RYYR.......',
-    '......RYYYYR......',
-    '......KGGGGK......',
-    '.....KGLGGLGK.....',
-    '.....KGLGGLGK..KK.',
-    '.KK..KGLGGLGK.KGLK',
-    'KGLK.KGLGGLGK.KGLK',
-    'KGLK.KGLGGLGK.KGLK',
-    'KGLK.KGLGGLGKKGLGK',
-    'KGLKKKGLGGLGGGGGDK',
-    '.KGGGGGLGGLGDDDDK.',
-    '..KKKKGLGGLGKKKK..',
-    '.....KGLGGLGK.....',
-    '....SKGLGGLGKS....',
-    '.....KGLGGLGK.....',
-    '.....KGLGGLGK.....',
-    '....SKGLGGLGKS....',
-    '.....KGLGGLGK.....',
-    '.....KGDGGDGK.....',
-    '....KKGDDDDGKK....',
-    '...BBBBBBBBBBBB...',
-    '..................'
-  ], { K: '#142918', D: '#166534', G: '#16a34a', L: '#4ade80', S: '#fef08a', R: '#e11d48', Y: '#fde047', B: '#a16228' });
 
-  const w2Bush = createGrid16Canvas((p) => {
-    p(3, 12, 10, 2, '#9c5a22');
-    p(4, 6, 8, 6, '#7c2d12'); p(3, 8, 10, 4, '#9a3412');
-    p(5, 5, 2, 2, '#f97316'); p(9, 6, 2, 2, '#f97316'); p(6, 8, 2, 2, '#fde047'); p(10, 9, 2, 2, '#ef4444');
-  });
-  const w2Fence = createGrid16Canvas((p) => {
-    // Kupferne Wärmeleit-Rohrleitung mit Stützen
-    p(2, 9, 3, 5, '#44403c'); p(11, 9, 3, 5, '#44403c');
-    p(0, 6, 16, 4, '#9a3412'); p(0, 7, 16, 2, '#ea580c'); p(0, 7, 16, 1, '#fdba74');
-    p(4, 5, 2, 6, '#78350f'); p(10, 5, 2, 6, '#78350f');
-  });
-  const w2BarrierLocked = createGrid16Canvas((p) => {
-    p(1, 4, 3, 10, '#292524'); p(12, 4, 3, 10, '#292524');
-    p(4, 6, 8, 6, '#991b1b'); p(4, 7, 8, 4, '#ea580c');
-    p(6, 5, 4, 6, '#facc15'); p(7, 6, 2, 4, '#fef08a');
-  });
-  const w2BarrierOpen = createGrid16Canvas((p) => {
-    p(1, 4, 3, 10, '#292524'); p(12, 4, 3, 10, '#292524');
-    p(2, 5, 1, 2, '#ea580c'); p(13, 5, 1, 2, '#ea580c');
+  const buildHDCactus = (flipArms = false) => createHDTile32((px, rect, ctx) => {
+    // Weicher Bodenschatten
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.beginPath(); ctx.ellipse(18, 40, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
+
+    const leftYTop = flipArms ? 11 : 14;
+    const leftYBot = flipArms ? 21 : 24;
+    const rightYTop = flipArms ? 15 : 11;
+    const rightYBot = flipArms ? 24 : 20;
+
+    const segs = [
+      { ax: 18, ay: 9, bx: 18, by: 39, r: 5.3, cx: 18 },
+      { ax: 8, ay: leftYBot, bx: 18, by: leftYBot, r: 3.1, cx: 13 },
+      { ax: 8, ay: leftYTop, bx: 8, by: leftYBot, r: 3.2, cx: 8 },
+      { ax: 18, ay: rightYBot, bx: 28, by: rightYBot, r: 3.1, cx: 23 },
+      { ax: 28, ay: rightYTop, bx: 28, by: rightYBot, r: 3.2, cx: 28 }
+    ];
+
+    for (let y = 4; y <= 40; y++) {
+      for (let x = 2; x < 34; x++) {
+        if (y > 39) continue;
+        let best = Infinity, refCx = 18;
+        for (const s of segs) {
+          const d = distToSegment(x, y, s.ax, s.ay, s.bx, s.by) - s.r;
+          if (d < best) { best = d; refCx = s.cx; }
+        }
+        if (best <= 0) {
+          if (best > -1.08 || y === 39) {
+            px(x, y, '#0f2918'); // Scharfe 1px-Kontur
+          } else {
+            const relX = x - refCx;
+            const isRib = Math.abs(Math.round(relX)) % 3 === 0;
+            if (relX < -1.6) px(x, y, isRib ? '#86efac' : '#4ade80');
+            else if (relX < 1.4) px(x, y, isRib ? '#15803d' : '#22c55e');
+            else px(x, y, isRib ? '#14532d' : '#166534');
+          }
+        }
+      }
+    }
+    // Feine 1px-Kaktusstacheln
+    [[12, 14], [24, 16], [12, 29], [24, 31], [4, leftYTop + 3], [32, rightYTop + 3]].forEach(([sx, sy]) => {
+      px(sx, sy, '#fef9c3');
+    });
+    // Detaillierte Wüstenblüte auf der Krone
+    const drawCrownFlower = (cx, cy) => {
+      rect(cx - 2, cy - 1, 5, 3, '#be123c');
+      rect(cx - 1, cy - 2, 3, 4, '#f43f5e');
+      rect(cx - 1, cy - 1, 3, 2, '#facc15');
+      px(cx, cy - 1, '#ffffff');
+    };
+    drawCrownFlower(18, 5);
+    if (flipArms) drawCrownFlower(8, leftYTop - 3);
+  }, 36, 44);
+
+  const w2Cactus = buildHDCactus(false);
+  const w2CactusAlt = buildHDCactus(true);
+
+  const w2Bush = createHDTile32((px, rect, ctx) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.beginPath(); ctx.ellipse(16, 27, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
+    // Feigenkaktus-Busch aus 4 überlappenden Blättern + Blütenknospen
+    const pads = [
+      { cx: 10, cy: 19, rx: 4.6, ry: 5.2 },
+      { cx: 22, cy: 19, rx: 4.6, ry: 5.0 },
+      { cx: 16, cy: 21, rx: 6.0, ry: 5.5 },
+      { cx: 16, cy: 13, rx: 4.5, ry: 4.8 }
+    ];
+    pads.forEach(({ cx, cy, rx, ry }) => {
+      for (let y = Math.floor(cy - ry - 1); y <= Math.ceil(cy + ry + 1); y++) {
+        for (let x = Math.floor(cx - rx - 1); x <= Math.ceil(cx + rx + 1); x++) {
+          const n = Math.hypot((x - cx) / rx, (y - cy) / ry);
+          if (n <= 1.0) {
+            if (n > 0.81) px(x, y, '#112918');
+            else if (x - cx + (y - cy) * 0.5 < -1.1) px(x, y, '#4ade80');
+            else if (x - cx > 1.5) px(x, y, '#15803d');
+            else px(x, y, '#16a34a');
+          }
+        }
+      }
+    });
+    [[10, 13], [16, 7], [22, 13]].forEach(([fx, fy]) => {
+      rect(fx - 1, fy, 3, 2, '#e11d48'); px(fx, fy - 1, '#f97316'); px(fx, fy, '#fde047');
+    });
   });
 
-  // Magma-Dungeon (2.5)
+  const w2Fence = createHDTile32((px, rect, ctx) => {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    rect(2, 25, 28, 3, 'rgba(0,0,0,0.22)');
+    // Zwei dunkle Schmiedeeisen-Stützen + glänzendes Kupfer-Wärmeleitrohr
+    [5, 23].forEach((sx) => {
+      rect(sx, 15, 5, 12, '#1c1917');
+      rect(sx + 1, 16, 3, 10, '#44403c');
+      px(sx + 1, 16, '#78716c');
+    });
+    rect(0, 12, 32, 7, '#431407');
+    rect(0, 13, 32, 5, '#9a3412');
+    rect(0, 14, 32, 3, '#ea580c');
+    rect(0, 14, 32, 1, '#fed7aa');
+    // Kupfer-Flanschringe mit Nieten
+    [9, 20].forEach((fx) => {
+      rect(fx, 11, 3, 9, '#431407');
+      rect(fx + 1, 12, 1, 7, '#f59e0b');
+      px(fx + 1, 13, '#fef08a');
+    });
+  });
+
+  const buildW2Barrier = (open) => createHDTile32((px, rect) => {
+    // Zwei verzierte Obsidian-Feuerschalen links & rechts
+    [2, 24].forEach((bx) => {
+      rect(bx, 10, 6, 17, '#1c1917');
+      rect(bx + 1, 11, 4, 15, '#44403c');
+      rect(bx + 1, 11, 1, 14, '#78716c');
+      rect(bx, 9, 6, 3, '#92400e');
+      rect(bx + 1, 10, 4, 1, '#facc15');
+      if (open) {
+        px(bx + 2, 8, '#fb923c'); px(bx + 3, 7, '#fde047');
+      } else {
+        rect(bx + 1, 6, 4, 3, '#ea580c'); rect(bx + 2, 5, 2, 3, '#fde047');
+      }
+    });
+    if (!open) {
+      // Lodernde Flammen-Barriere mit Sonnen-Siegel im Zentrum
+      for (let x = 8; x < 24; x++) {
+        const h = 4 + ((x * 5) % 4);
+        rect(x, 15 - h, 1, h + 7, '#991b1b');
+        rect(x, 16 - h, 1, h + 4, '#ea580c');
+        rect(x, 18 - Math.floor(h / 2), 1, 4, '#facc15');
+      }
+      rect(13, 12, 6, 8, '#7c2d12');
+      rect(14, 13, 4, 6, '#facc15');
+      rect(15, 14, 2, 4, '#ffffff');
+    }
+  });
+
   const w2DgCracked = twoToneTint(CutSprites.dg_floor_cracked, '#140c0c', '#331d1d', '#5c342e');
-  const w2CrCtx = w2DgCracked.getContext('2d');
-  w2CrCtx.fillStyle = '#f97316'; w2CrCtx.fillRect(8, 12, 10, 2); w2CrCtx.fillRect(16, 14, 2, 10);
-  w2CrCtx.fillStyle = '#fde047'; w2CrCtx.fillRect(12, 12, 4, 2);
-
+  createHDTile32(() => {}, 32, 32);
+  {
+    const ctx = w2DgCracked.getContext('2d');
+    const glow = [[8, 12], [9, 12], [10, 13], [11, 13], [12, 14], [13, 14], [14, 15], [15, 16], [16, 17], [16, 18], [17, 19], [14, 13], [15, 12]];
+    glow.forEach(([x, y], i) => {
+      ctx.fillStyle = '#9a3412'; ctx.fillRect(x - 1, y, 3, 2);
+      ctx.fillStyle = i % 3 === 0 ? '#fef08a' : '#f97316'; ctx.fillRect(x, y, 1, 1);
+    });
+  }
   const w2DgMoss = twoToneTint(CutSprites.dg_wall_moss, '#170a0a', '#4a1815', '#872f23');
-  const w2MsCtx = w2DgMoss.getContext('2d');
-  w2MsCtx.fillStyle = '#ea580c'; w2MsCtx.fillRect(6, 10, 4, 12); w2MsCtx.fillRect(20, 8, 4, 14);
-  w2MsCtx.fillStyle = '#fde047'; w2MsCtx.fillRect(8, 14, 2, 6);  w2MsCtx.fillRect(22, 12, 2, 6);
+  {
+    const ctx = w2DgMoss.getContext('2d');
+    [[7, 9, 11], [21, 7, 13]].forEach(([vx, vy, len]) => {
+      for (let i = 0; i < len; i++) {
+        const x = vx + Math.round(Math.sin(i * 0.6));
+        ctx.fillStyle = '#9a3412'; ctx.fillRect(x - 1, vy + i, 3, 1);
+        ctx.fillStyle = i % 2 === 0 ? '#fb923c' : '#fde047'; ctx.fillRect(x, vy + i, 1, 1);
+      }
+    });
+  }
 
   const theme2 = {
     ground: w2Ground,
@@ -598,10 +867,10 @@ function buildWorldBiomeSprites() {
     rock: twoToneTint(CutSprites.prop_rock, '#3b180e', '#8c3f23', '#d97742'),
     fence: w2Fence,
     tree: w2Cactus,
-    treeAlt: w2Cactus,
+    treeAlt: w2CactusAlt,
     house: CutSprites.house_red,
-    barrierLocked: w2BarrierLocked,
-    barrierOpen: w2BarrierOpen,
+    barrierLocked: buildW2Barrier(false),
+    barrierOpen: buildW2Barrier(true),
 
     dgFloor: twoToneTint(CutSprites.dg_floor_main, '#140c0c', '#2e1b1b', '#4f2f2b'),
     dgCracked: w2DgCracked,
@@ -615,102 +884,194 @@ function buildWorldBiomeSprites() {
     dgGateLocked: twoToneTint(CutSprites.gate_locked, '#1f0d09', '#7c2d12', '#facc15')
   };
 
-  // === WELT 3: Sternen-Krater & Astral-Zitadelle (Kräfte I: Gravitation, Planeten, Federn) ===
-  const w3Ground = createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#262342');
-    p(2, 2, 3, 2, '#1e1b36'); p(10, 4, 4, 1, '#343059');
-    p(4, 10, 4, 1, '#343059'); p(11, 12, 3, 2, '#1e1b36');
-  });
-  const w3Tuft = createGrid16Canvas((p, ctx) => {
-    ctx.drawImage(w3Ground, 0, 0);
-    // Kleiner Mondkrater
-    p(5, 6, 6, 4, '#17142b'); p(6, 5, 4, 6, '#17142b');
-    p(5, 5, 5, 1, '#433e70'); p(6, 7, 4, 2, '#1e1b36');
-  });
-  const w3Detail = createGrid16Canvas((p, ctx) => {
-    ctx.drawImage(w3Ground, 0, 0);
-    p(4, 5, 2, 2, '#38bdf8'); p(4, 5, 1, 1, '#ffffff');
-    p(11, 10, 2, 2, '#c084fc'); p(11, 10, 1, 1, '#ffffff');
-  });
-  const w3Path = createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#1e293b');
-    p(1, 1, 14, 14, '#334155');
-    p(2, 2, 12, 12, '#475569');
-    p(1, 1, 14, 1, '#38bdf8'); p(1, 14, 14, 1, '#0284c7');
-  });
-  const w3NebulaFrames = Array.from({ length: 8 }, (_, f) => createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#0f172a');
-    p(1, 1, 14, 14, '#1e1b4b');
-    for (let y = 2; y < 13; y += 4) {
-      const shift = (f + y * 2) % 8;
-      p(1 + shift, y, 5, 2, '#6d28d9');
-      p(2 + ((shift + 2) % 7), y + 1, 4, 1, '#0ea5e9');
+  // =========================================================================
+  // WELT 3: STERNEN-KRATER & ASTRAL-ZITADELLE (Echte 32x32 / 36x44 Pixel-Art)
+  // =========================================================================
+  const w3Ground = createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#221f3b');
+    const rnd = seededRand(303);
+    for (let x = 0; x < 32; x++) {
+      const y1 = (9 + Math.round(Math.cos((x / 32) * Math.PI * 2) * 2)) & 31;
+      const y2 = (24 + Math.round(Math.sin(((x + 8) / 32) * Math.PI * 2) * 2)) & 31;
+      px(x, y1, '#2b274a');
+      px(x, (y1 + 1) & 31, '#1a1730');
+      px(x, y2, '#292546');
     }
-    const sx = 3 + ((f * 5) % 10), sy = 2 + ((f * 3) % 10);
-    p(sx, sy, 1, 1, '#ffffff');
-    p(14 - sx, 13 - sy, 1, 1, '#67e8f9');
+    for (let i = 0; i < 24; i++) {
+      px(Math.floor(rnd() * 32), Math.floor(rnd() * 32), i % 3 === 0 ? '#36315e' : '#19162e');
+    }
+  });
+
+  const w3Tuft = createHDTile32((px, rect, ctx) => {
+    ctx.drawImage(w3Ground, 0, 0);
+    // Plastisch schattierter Mondkrater mit beleuchtetem Kraterrand
+    const cx = 16, cy = 17, rx = 6.2, ry = 4.2;
+    for (let y = 11; y <= 23; y++) {
+      for (let x = 8; x <= 24; x++) {
+        const d = Math.hypot((x - cx) / rx, (y - cy) / ry);
+        if (d <= 1.08 && d >= 0.78) {
+          px(x, y, y < cy ? '#3d3869' : '#4c4682');
+        } else if (d < 0.78) {
+          px(x, y, y < cy ? '#131024' : '#1b1733');
+        }
+      }
+    }
+  });
+
+  const w3Detail = createHDTile32((px, rect, ctx) => {
+    ctx.drawImage(w3Ground, 0, 0);
+    // Funkelnde Mini-Sternenkristalle & 1px-Kreuzsterne
+    const drawSpark = (sx, sy, core, halo) => {
+      px(sx - 1, sy, halo); px(sx + 1, sy, halo);
+      px(sx, sy - 1, halo); px(sx, sy + 1, halo);
+      px(sx, sy, core);
+    };
+    drawSpark(9, 10, '#ffffff', '#38bdf8');
+    drawSpark(23, 21, '#ffffff', '#e879f9');
+    px(18, 8, '#67e8f9');
+    px(12, 24, '#c084fc');
+  });
+
+  // 100 % NAHTLOSER Astral-Steinplattenweg (ohne leuchtende Einzel-Kästchenrahmen!)
+  const w3Path = createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#35425e');
+    const rnd = seededRand(311);
+    for (let row = 0; row < 4; row++) {
+      const yJoint = row * 8 + 7;
+      const xOff = (row % 2) * 8;
+      for (let x = 0; x < 32; x++) {
+        px(x, yJoint, '#263147');
+        if ((x + row) % 3 !== 0) px(x, (yJoint + 1) & 31, '#435375');
+      }
+      for (let col = 0; col < 2; col++) {
+        const xJoint = (xOff + col * 16 + 7) & 31;
+        for (let dy = 0; dy < 7; dy++) {
+          px(xJoint, row * 8 + dy, '#263147');
+          px((xJoint + 1) & 31, row * 8 + dy, '#415173');
+        }
+      }
+    }
+    // Dezente Sternenstaub-Adern im Schieferstein
+    [[5, 3], [21, 11], [13, 19], [27, 27]].forEach(([rx, ry]) => {
+      px(rx, ry, '#38bdf8'); px((rx + 1) & 31, ry, '#2b5b84');
+    });
+    for (let i = 0; i < 24; i++) {
+      px(Math.floor(rnd() * 32), Math.floor(rnd() * 32), i % 2 === 0 ? '#3d4c6b' : '#2e3a54');
+    }
+  });
+
+  const w3NebulaFrames = Array.from({ length: 8 }, (_, f) => createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#0f172a');
+    const phase = (f / 8) * Math.PI * 2;
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const v = Math.sin((x / 32) * Math.PI * 2 + phase) + Math.sin(((y + x * 0.5) / 32) * Math.PI * 2 - phase);
+        if (v > 1.1) px(x, y, '#38bdf8');
+        else if (v > 0.35) px(x, y, '#6d28d9');
+        else if (v > -0.4) px(x, y, '#312e81');
+      }
+    }
+    const sx = (5 + f * 3) & 31, sy = (9 + f * 2) & 31;
+    px(sx, sy, '#ffffff'); px((sx + 15) & 31, (sy + 13) & 31, '#67e8f9');
   }));
-  const w3CrystalTower = createTallProp([
-    '........KK........',
-    '.......KWWK.......',
-    '......KWLLCK......',
-    '......KWLLCK......',
-    '.....KWLLCCBK.....',
-    '..KK.KWLLCCBK.....',
-    '.KWWKKWLLCCBK..KK.',
-    'KWMMCKWLPCCBK.KWWK',
-    'KWMPPKWLPCCBKKWLCK',
-    'KBMPPKWLPCCBKWLLCK',
-    '.KBPPKWLLCCBKWLCCK',
-    '.KBPPKLLLCCBKWLBCK',
-    '..KBPKLLLCCBKKBBCK',
-    '..KBBKCCLCCBKKBBK.',
-    '...KKKCCBCCBKKBK..',
-    '....KKCCBCCBKKK...',
-    '....KBBBBBBBBBK...',
-    '...KSSSSSSSSSSSK..',
-    '..KSSSSSSSSSSSSSK.',
-    '...KKKKKKKKKKKKK..',
-    '..................',
-    '..................'
-  ], { K: '#0f172a', B: '#0369a1', C: '#06b6d4', L: '#67e8f9', W: '#ffffff', P: '#9333ea', M: '#e879f9', S: '#1e1b38' });
 
-  const w3Bush = createGrid16Canvas((p) => {
-    p(3, 12, 10, 2, '#17142b');
-    p(6, 3, 4, 10, '#7e22ce'); p(7, 2, 2, 9, '#c084fc'); p(7, 3, 1, 4, '#ffffff');
-    p(3, 7, 3, 6, '#0284c7'); p(4, 6, 2, 5, '#38bdf8');
-    p(10, 6, 3, 7, '#0284c7'); p(10, 5, 2, 6, '#67e8f9');
+  const buildHDCrystalSpire = (alt = false) => createHDTile32((px, rect, ctx) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+    ctx.beginPath(); ctx.ellipse(18, 40, 12, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+
+    const cyanCols = { outline: '#090d1f', gleam: '#ffffff', bright: '#67e8f9', mid: '#06b6d4', deep: '#0369a1' };
+    const violCols = { outline: '#090d1f', gleam: '#fae8ff', bright: '#e879f9', mid: '#a855f7', deep: '#6b21a8' };
+
+    // Linker Amethyst-Splitter
+    drawFacetedShard(px, [[5, 22], [11, 13], [16, 36], [8, 38]], 11, 12, alt ? cyanCols : violCols, 36, 44);
+    // Rechter Kristall-Splitter
+    drawFacetedShard(px, [[21, 36], [26, 12], [31, 21], [28, 38]], 26, 25, alt ? violCols : cyanCols, 36, 44);
+    // Großer zentraler Haupt-Kristallturm
+    drawFacetedShard(px, [[18, 2], [25, 14], [23, 38], [13, 38], [11, 14]], 18, 17.5, cyanCols, 36, 44);
+
+    // Dunkler Basalt-Felsfuß
+    for (let y = 35; y <= 40; y++) {
+      for (let x = 6; x <= 29; x++) {
+        const d = Math.hypot((x - 17.5) / 11.5, (y - 38) / 3.2);
+        if (d <= 1.0) {
+          px(x, y, d > 0.78 ? '#090d1f' : (y < 38 ? '#312e59' : '#1b1838'));
+        }
+      }
+    }
+    // Schwebende Lichtpartikel
+    px(8, 9, '#e879f9'); px(28, 7, '#67e8f9'); px(18, 0, '#ffffff');
+  }, 36, 44);
+
+  const w3CrystalTower = buildHDCrystalSpire(false);
+  const w3CrystalTowerAlt = buildHDCrystalSpire(true);
+
+  const w3Bush = createHDTile32((px, rect, ctx) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath(); ctx.ellipse(16, 27, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
+    const cyanCols = { outline: '#090d1f', gleam: '#ffffff', bright: '#67e8f9', mid: '#0891b2', deep: '#155e75' };
+    const violCols = { outline: '#090d1f', gleam: '#ffffff', bright: '#e879f9', mid: '#9333ea', deep: '#581c87' };
+    drawFacetedShard(px, [[6, 17], [10, 10], [14, 25], [8, 26]], 10, 11, cyanCols, 32, 32);
+    drawFacetedShard(px, [[18, 25], [22, 9], [26, 16], [24, 26]], 22, 21, cyanCols, 32, 32);
+    drawFacetedShard(px, [[16, 5], [21, 13], [19, 26], [13, 26], [11, 13]], 16, 16, violCols, 32, 32);
   });
-  const w3Fence = createGrid16Canvas((p) => {
-    // Hooke'sche Schraubenfeder zwischen zwei Magnetpfosten
-    p(1, 4, 2, 10, '#64748b'); p(13, 4, 2, 10, '#64748b');
-    p(1, 4, 2, 2, '#38bdf8');  p(13, 4, 2, 2, '#38bdf8');
-    for (let x = 3; x <= 11; x += 2) {
-      p(x, 6, 1, 5, '#cbd5e1');
-      p(x + 1, 5, 1, 2, '#f8fafc');
-      p(x + 1, 10, 1, 2, '#94a3b8');
+
+  const w3Fence = createHDTile32((px, rect) => {
+    rect(2, 25, 28, 3, 'rgba(0,0,0,0.25)');
+    // Zwei feine Magnet-Pylone + 1px-Schraubenfeder (Hooke'sches Gesetz)
+    [3, 25].forEach((mx) => {
+      rect(mx, 9, 4, 18, '#0f172a');
+      rect(mx + 1, 10, 2, 16, '#475569');
+      px(mx + 1, 10, '#94a3b8');
+      rect(mx + 1, 10, 2, 3, '#38bdf8');
+    });
+    for (let x = 7; x < 25; x++) {
+      const wave = Math.round(Math.sin(((x - 7) / 3.5) * Math.PI * 2) * 4);
+      px(x, 17 + wave, '#0f172a');
+      px(x, 16 + wave, wave < 0 ? '#ffffff' : '#94a3b8');
+      if (x % 2 === 0) px(x, 17, '#38bdf8');
     }
   });
-  const w3BarrierLocked = createGrid16Canvas((p) => {
-    p(1, 3, 3, 11, '#334155'); p(12, 3, 3, 11, '#334155');
-    p(2, 4, 1, 2, '#38bdf8');  p(13, 4, 1, 2, '#38bdf8');
-    p(4, 6, 8, 1, '#22d3ee');  p(4, 9, 8, 1, '#c084fc'); p(4, 12, 8, 1, '#22d3ee');
-    p(6, 7, 4, 4, '#e0f2fe');
-  });
-  const w3BarrierOpen = createGrid16Canvas((p) => {
-    p(1, 3, 3, 11, '#334155'); p(12, 3, 3, 11, '#334155');
-    p(2, 4, 1, 2, '#0284c7');  p(13, 4, 1, 2, '#0284c7');
+
+  const buildW3Barrier = (open) => createHDTile32((px, rect) => {
+    [2, 24].forEach((ox) => {
+      rect(ox, 7, 6, 21, '#0f172a');
+      rect(ox + 1, 8, 4, 19, '#334155');
+      rect(ox + 1, 8, 1, 18, '#64748b');
+      rect(ox + 2, 9, 2, 4, open ? '#0369a1' : '#67e8f9');
+    });
+    if (!open) {
+      for (let x = 8; x < 24; x++) {
+        const yA = 13 + Math.round(Math.sin(x * 0.7) * 1.5);
+        const yB = 18 + Math.round(Math.cos(x * 0.7) * 1.5);
+        px(x, yA, '#38bdf8'); px(x, yA + 1, '#0284c7');
+        px(x, yB, '#e879f9'); px(x, yB + 1, '#7e22ce');
+      }
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const d = Math.hypot(dx, dy);
+          if (d <= 3.2) px(16 + dx, 16 + dy, d < 1.5 ? '#ffffff' : (d < 2.5 ? '#67e8f9' : '#0284c7'));
+        }
+      }
+    }
   });
 
-  // Astral-Dungeon (3.5)
   const w3DgCracked = twoToneTint(CutSprites.dg_floor_cracked, '#0b0f24', '#1d254d', '#3a498a');
-  const w3CrCtx = w3DgCracked.getContext('2d');
-  w3CrCtx.fillStyle = '#22d3ee'; w3CrCtx.fillRect(10, 10, 12, 2); w3CrCtx.fillRect(14, 12, 2, 10);
-
+  {
+    const ctx = w3DgCracked.getContext('2d');
+    [[9, 11], [10, 12], [11, 12], [12, 13], [13, 14], [14, 15], [14, 16], [15, 17], [16, 18], [13, 12], [14, 11]].forEach(([x, y], i) => {
+      ctx.fillStyle = '#1d4ed8'; ctx.fillRect(x - 1, y, 3, 1);
+      ctx.fillStyle = i % 2 === 0 ? '#67e8f9' : '#e879f9'; ctx.fillRect(x, y, 1, 1);
+    });
+  }
   const w3DgMoss = twoToneTint(CutSprites.dg_wall_moss, '#090d21', '#1e2759', '#4858a8');
-  const w3MsCtx = w3DgMoss.getContext('2d');
-  w3MsCtx.fillStyle = '#38bdf8'; w3MsCtx.fillRect(6, 12, 4, 8); w3MsCtx.fillRect(22, 10, 4, 10);
-  w3MsCtx.fillStyle = '#e879f9'; w3MsCtx.fillRect(14, 8, 4, 8);
+  {
+    const ctx = w3DgMoss.getContext('2d');
+    [[8, 13, '#38bdf8'], [16, 10, '#e879f9'], [23, 14, '#67e8f9']].forEach(([cx, cy, col]) => {
+      ctx.fillStyle = '#090d21'; ctx.fillRect(cx - 1, cy - 2, 4, 7);
+      ctx.fillStyle = col; ctx.fillRect(cx, cy - 1, 2, 5);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(cx, cy, 1, 2);
+    });
+  }
 
   const theme3 = {
     ground: w3Ground,
@@ -722,10 +1083,10 @@ function buildWorldBiomeSprites() {
     rock: twoToneTint(CutSprites.prop_rock, '#13162e', '#353c6e', '#7c88c4'),
     fence: w3Fence,
     tree: w3CrystalTower,
-    treeAlt: w3CrystalTower,
+    treeAlt: w3CrystalTowerAlt,
     house: twoToneTint(CutSprites.house_blue, '#111633', '#3b4994', '#a5b4fc'),
-    barrierLocked: w3BarrierLocked,
-    barrierOpen: w3BarrierOpen,
+    barrierLocked: buildW3Barrier(false),
+    barrierOpen: buildW3Barrier(true),
 
     dgFloor: twoToneTint(CutSprites.dg_floor_main, '#0b0f24', '#1b2247', '#354380'),
     dgCracked: w3DgCracked,
@@ -739,89 +1100,206 @@ function buildWorldBiomeSprites() {
     dgGateLocked: twoToneTint(CutSprites.gate_locked, '#0f172a', '#4c1d95', '#67e8f9')
   };
 
-  // === WELT 4: Antike Mechanik-Akademie & Goldenes Uhrwerk-Gewölbe (Kräfte II) ===
-  const w4Ground = createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#8f8465');
-    p(0, 7, 16, 1, '#786e52'); p(7, 0, 1, 8, '#786e52'); p(15, 8, 1, 8, '#786e52');
-    p(1, 1, 5, 1, '#a39878');  p(9, 9, 5, 1, '#a39878');
-    p(2, 5, 2, 1, '#657a44');  p(12, 13, 2, 1, '#657a44');
+  // =========================================================================
+  // WELT 4: MECHANIK-AKADEMIE & UHRWERK-GEWÖLBE (Echte 32x32 / 36x44 Pixel-Art)
+  // =========================================================================
+  const w4Ground = createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#8d8366');
+    const rnd = seededRand(404);
+    // Feines, dezentes Kalkstein-Hofpflaster (modulo 32 nahtlos, weicher Kontrast + feines Moos)
+    for (let row = 0; row < 2; row++) {
+      const yJ = row * 16 + 15;
+      const xJ = (row * 16 + 15) & 31;
+      for (let x = 0; x < 32; x++) {
+        if (x % 4 !== 0) px(x, yJ, '#7e7459');
+        if ((x + 2) % 5 !== 0) px(x, (yJ + 1) & 31, '#988e71');
+      }
+      for (let dy = 0; dy < 15; dy++) {
+        if (dy % 3 !== 0) px(xJ, row * 16 + dy, '#7e7459');
+      }
+    }
+    for (let i = 0; i < 28; i++) {
+      px(Math.floor(rnd() * 32), Math.floor(rnd() * 32), i % 3 === 0 ? '#687d43' : '#968c6e');
+    }
   });
-  const w4Tuft = createGrid16Canvas((p, ctx) => {
+
+  const w4Tuft = createHDTile32((px, rect, ctx) => {
     ctx.drawImage(w4Ground, 0, 0);
-    p(3, 3, 10, 10, '#786e52'); p(4, 4, 8, 8, '#aba080'); p(5, 5, 6, 6, '#968b6c');
+    // Eingelassene antike Stein-Rosette mit Moos am Rand
+    for (let dy = -5; dy <= 5; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const d = Math.hypot(dx, dy);
+        if (d <= 5.2 && d >= 3.8) px(16 + dx, 16 + dy, dy < 0 ? '#786e54' : '#a39879');
+        else if (d < 3.8) px(16 + dx, 16 + dy, '#968b6d');
+      }
+    }
+    px(16, 16, '#b48a3e');
+    px(10, 19, '#5f783e'); px(11, 20, '#78964e');
   });
-  const w4Detail = createGrid16Canvas((p, ctx) => {
+
+  const w4Detail = createHDTile32((px, rect, ctx, canvas) => {
     ctx.drawImage(w4Ground, 0, 0);
-    stampPixelGear(ctx.canvas, 8, 8, '#b45309', '#f59e0b', '#786e52');
+    // Fein ziseliertes 1px-Messingzahnrad im Boden eingelassen
+    drawFineGear(canvas, 16, 16, 5.4, 4.0, 8, {
+      outline: '#451a03', dark: '#92400e', main: '#d97706', light: '#fde047', hole: '#786e54'
+    });
   });
-  const w4Path = createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#a8a29e');
-    p(1, 1, 14, 14, '#e7e5e4');
-    p(2, 2, 12, 12, '#d6d3d1');
-    p(2, 2, 12, 1, '#fafaf9'); p(1, 0, 14, 1, '#b45309'); p(1, 15, 14, 1, '#b45309');
+
+  // 100 % NAHTLOSER Marmor-Akademieweg (ohne orange Trennbalken!)
+  const w4Path = createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#dcd6c8');
+    const rnd = seededRand(419);
+    for (let row = 0; row < 4; row++) {
+      const yJoint = row * 8 + 7;
+      const xOff = (row % 2) * 8;
+      for (let x = 0; x < 32; x++) {
+        px(x, yJoint, '#c4bdb0');
+        px(x, (yJoint + 1) & 31, '#eae5da');
+      }
+      for (let col = 0; col < 2; col++) {
+        const xJoint = (xOff + col * 16 + 7) & 31;
+        for (let dy = 0; dy < 7; dy++) {
+          px(xJoint, row * 8 + dy, '#c4bdb0');
+          px((xJoint + 1) & 31, row * 8 + dy, '#e8e3d8');
+        }
+        // Winzige edle Bronze-Intarsie an den Platten-Kreuzungen
+        px(xJoint, yJoint, '#b48234');
+      }
+    }
+    for (let i = 0; i < 22; i++) {
+      px(Math.floor(rnd() * 32), Math.floor(rnd() * 32), i % 2 === 0 ? '#e6e1d5' : '#cfc8b9');
+    }
   });
-  const w4AqueductFrames = Array.from({ length: 8 }, (_, f) => createGrid16Canvas((p) => {
-    p(0, 0, 16, 16, '#d6d3d1');
-    p(1, 1, 14, 14, '#0f766e');
-    p(2, 2, 12, 12, '#0d9488');
-    for (let y = 3; y < 13; y += 4) {
-      const shift = (f + y) % 7;
-      p(2 + shift, y, 4, 1, '#5eead4');
+
+  const w4AqueductFrames = Array.from({ length: 8 }, (_, f) => createHDTile32((px, rect) => {
+    rect(0, 0, 32, 32, '#0f766e');
+    const phase = (f / 8) * Math.PI * 2;
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const v = Math.sin((x / 32) * Math.PI * 4 + phase) + Math.cos((y / 32) * Math.PI * 2 - phase);
+        if (v > 1.25) px(x, y, '#99f6e4');
+        else if (v > 0.35) px(x, y, '#14b8a6');
+        else if (v < -0.9) px(x, y, '#115e59');
+      }
     }
   }));
-  const w4PulleyColumn = createTallProp([
-    '...KKKKKKKKKKKK...',
-    '..KYYYYYYYYYYYYK..',
-    '..KGGGGGGGGGGGGKKK',
-    '...KWWWWMMWWWWKGYK',
-    '....KMMMMMMMMK.KYK',
-    '....KMWSMMSMDK..R.',
-    '....KMWSMMSMDK..R.',
-    '....KMWSMMSMDK..R.',
-    '....KMWSMMSMDK..R.',
-    '....KMWSMMSMDK..R.',
-    '....KMWSMMSMDK.KRK',
-    '....KMWSMMSMDK.KGK',
-    '....KMWSMMSMDK.KKK',
-    '....KMWSMMSMDK....',
-    '....KMWSMMSMDK....',
-    '....KMWSMMSMDK....',
-    '....KMMMMMMMMK....',
-    '...KWWWWMMWWWWK...',
-    '..KGGGGGGGGGGGGK..',
-    '..KDDDDDDDDDDDDK..',
-    '..KKKKKKKKKKKKKK..',
-    '..................'
-  ], { K: '#292524', D: '#78716c', S: '#a8a29e', M: '#e7e5e4', W: '#ffffff', G: '#b45309', Y: '#facc15', R: '#78350f' });
 
-  const w4GearProp = createGrid16Canvas((p, ctx) => {
-    p(3, 12, 10, 3, '#57534e'); p(4, 11, 8, 2, '#a8a29e');
-    stampPixelGear(ctx.canvas, 8, 7, '#92400e', '#f59e0b', '#292524');
-    p(7, 6, 2, 2, '#fef08a');
-  });
-  const w4Fence = createGrid16Canvas((p) => {
-    // Hebel- & Seilrollen-Geländer
-    p(1, 5, 2, 9, '#d6d3d1'); p(13, 5, 2, 9, '#d6d3d1');
-    p(0, 7, 16, 2, '#92400e'); p(0, 7, 16, 1, '#d97706');
-    p(6, 5, 4, 5, '#b45309'); p(7, 6, 2, 3, '#fde047');
-  });
-  const w4BarrierLocked = createGrid16Canvas((p, ctx) => {
-    p(1, 3, 2, 11, '#57534e'); p(13, 3, 2, 11, '#57534e');
-    p(3, 7, 10, 2, '#78350f');
-    stampPixelGear(ctx.canvas, 6, 8, '#92400e', '#facc15', '#292524');
-    stampPixelGear(ctx.canvas, 10, 8, '#b45309', '#fde047', '#292524');
-  });
-  const w4BarrierOpen = createGrid16Canvas((p) => {
-    p(1, 3, 2, 11, '#57534e'); p(13, 3, 2, 11, '#57534e');
-    p(1, 4, 2, 2, '#facc15');  p(13, 4, 2, 2, '#facc15');
+  // Kannelierte antike Marmorsäule mit feinem Flaschenzug & Bronze-Gegengewicht (36x44 px)
+  const w4PulleyColumn = createHDTile32((px, rect, ctx, canvas) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+    ctx.beginPath(); ctx.ellipse(17, 41, 11, 3, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Gestufter Marmor- & Gold-Sockel (y = 35..41)
+    rect(6, 37, 20, 4, '#292524');
+    rect(7, 38, 18, 2, '#a8a29e');
+    rect(7, 38, 14, 1, '#e7e5e4');
+    rect(7, 35, 18, 3, '#292524');
+    rect(8, 36, 16, 1, '#f59e0b');
+    px(9, 36, '#fef08a');
+
+    // Zylindrischer Säulenschaft mit 3 echten Kanneluren-Rillen (y = 9..35, x = 9..23)
+    for (let y = 9; y <= 35; y++) {
+      px(9, y, '#292524');
+      px(23, y, '#292524');
+      for (let x = 10; x <= 22; x++) {
+        const isJoint = (y === 18 || y === 27);
+        const isFlute = (x === 12 || x === 16 || x === 20);
+        if (isJoint) {
+          px(x, y, x < 17 ? '#beb8ac' : '#8c857b');
+        } else if (x <= 11) {
+          px(x, y, '#ffffff');
+        } else if (isFlute) {
+          px(x, y, x === 12 ? '#d6d3d1' : (x === 16 ? '#a8a29e' : '#78716c'));
+        } else if (x < 16) {
+          px(x, y, '#f5f5f4');
+        } else if (x < 20) {
+          px(x, y, '#d6d3d1');
+        } else {
+          px(x, y, '#9ca3af');
+        }
+      }
+    }
+
+    // Golden verziertes Kapitell oben (y = 3..9)
+    rect(6, 3, 20, 3, '#292524');
+    rect(7, 4, 18, 1, '#facc15');
+    rect(8, 4, 8, 1, '#fef9c3');
+    rect(7, 6, 18, 3, '#292524');
+    rect(8, 6, 16, 2, '#e7e5e4');
+    rect(8, 6, 10, 1, '#ffffff');
+
+    // Seitlicher Archimedes-Flaschenzug (x = 24..33)
+    rect(24, 6, 6, 2, '#451a03');
+    rect(24, 6, 5, 1, '#d97706');
+    drawFineGear(canvas, 29, 9, 3.6, 2.7, 6, {
+      outline: '#292524', dark: '#92400e', main: '#f59e0b', light: '#fef08a', hole: '#292524'
+    });
+    // Feines Seil + glänzendes Bronze-Lotgewicht
+    for (let ry = 12; ry <= 23; ry++) {
+      px(30, ry, ry % 2 === 0 ? '#b45309' : '#78350f');
+    }
+    rect(28, 23, 5, 6, '#292524');
+    rect(29, 24, 3, 4, '#b45309');
+    px(29, 24, '#fde047'); px(29, 25, '#f59e0b');
+  }, 36, 44);
+
+  const w4GearProp = createHDTile32((px, rect, ctx, canvas) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.beginPath(); ctx.ellipse(16, 27, 10, 3, 0, 0, Math.PI * 2); ctx.fill();
+    // Kleiner Steinsockel mit großem, scharf gezahntem Uhrwerk-Zahnrad
+    rect(7, 22, 18, 5, '#292524');
+    rect(8, 23, 16, 3, '#a8a29e');
+    rect(8, 23, 12, 1, '#e7e5e4');
+    drawFineGear(canvas, 16, 14, 7.6, 5.6, 8, {
+      outline: '#292524', dark: '#92400e', main: '#f59e0b', light: '#fef08a', hole: '#1c1917'
+    });
   });
 
-  // Uhrwerk-Dungeon (4.5)
+  const w4Fence = createHDTile32((px, rect, ctx, canvas) => {
+    rect(2, 25, 28, 3, 'rgba(0,0,0,0.22)');
+    // Edle Marmor- & Messing-Balustrade mit Mittel-Zahnrad
+    [3, 25].forEach((bx) => {
+      rect(bx, 11, 4, 16, '#292524');
+      rect(bx + 1, 12, 2, 14, '#e7e5e4');
+      px(bx + 1, 12, '#ffffff');
+    });
+    rect(0, 14, 32, 4, '#451a03');
+    rect(0, 15, 32, 2, '#d97706');
+    rect(0, 15, 32, 1, '#fde047');
+    drawFineGear(canvas, 16, 16, 4.8, 3.5, 8, {
+      outline: '#292524', dark: '#92400e', main: '#f59e0b', light: '#fef08a', hole: '#292524'
+    });
+  });
+
+  const buildW4Barrier = (open) => createHDTile32((px, rect, ctx, canvas) => {
+    [2, 25].forEach((bx) => {
+      rect(bx, 7, 5, 21, '#292524');
+      rect(bx + 1, 8, 3, 19, '#d6d3d1');
+      rect(bx + 1, 8, 1, 18, '#ffffff');
+      rect(bx, 7, 5, 2, '#b45309');
+      rect(bx + 1, 7, 3, 1, '#fde047');
+    });
+    if (!open) {
+      rect(6, 15, 20, 3, '#451a03');
+      rect(6, 16, 20, 1, '#d97706');
+      drawFineGear(canvas, 12, 16, 5.4, 3.9, 8, {
+        outline: '#292524', dark: '#92400e', main: '#f59e0b', light: '#fef08a', hole: '#292524'
+      });
+      drawFineGear(canvas, 20, 16, 5.4, 3.9, 8, {
+        outline: '#292524', dark: '#b45309', main: '#facc15', light: '#ffffff', hole: '#292524'
+      });
+    }
+  });
+
   const w4DgCracked = twoToneTint(CutSprites.dg_floor_cracked, '#241a10', '#523c24', '#8c6b43');
-  stampPixelGear(w4DgCracked, 8, 8, '#92400e', '#d97706', '#241a10');
+  drawFineGear(w4DgCracked, 16, 16, 5.6, 4.1, 8, {
+    outline: '#1c130b', dark: '#78350f', main: '#b45309', light: '#f59e0b', hole: '#241a10'
+  });
 
   const w4DgMoss = twoToneTint(CutSprites.dg_wall_moss, '#21170d', '#5c4326', '#ab8350');
-  stampPixelGear(w4DgMoss, 8, 8, '#92400e', '#facc15', '#21170d');
+  drawFineGear(w4DgMoss, 16, 16, 6.0, 4.4, 8, {
+    outline: '#1c130b', dark: '#92400e', main: '#d97706', light: '#fde047', hole: '#21170d'
+  });
 
   const theme4 = {
     ground: w4Ground,
@@ -835,8 +1313,8 @@ function buildWorldBiomeSprites() {
     tree: w4PulleyColumn,
     treeAlt: w4PulleyColumn,
     house: twoToneTint(CutSprites.house_red, '#3b2816', '#9e7b56', '#fef3c7'),
-    barrierLocked: w4BarrierLocked,
-    barrierOpen: w4BarrierOpen,
+    barrierLocked: buildW4Barrier(false),
+    barrierOpen: buildW4Barrier(true),
 
     dgFloor: twoToneTint(CutSprites.dg_floor_main, '#241a10', '#4f3a22', '#82633e'),
     dgCracked: w4DgCracked,
@@ -1345,7 +1823,7 @@ function buildMerchantAndTentSprites() {
 
   if (RawImages.tent_ext) {
     CutSprites.tent_exterior = extractCleanSprite(
-      RawImages.tent_ext, 0, 0, RawImages.tent_ext.width, RawImages.tent_ext.height, 68, 68, 45
+      RawImages.tent_ext, 0, 0, RawImages.tent_ext.width, RawImages.tent_ext.height, 96, 92, 45
     );
   } else {
     CutSprites.tent_exterior = createGrid16Canvas((p) => {
