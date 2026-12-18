@@ -51,12 +51,13 @@ import {
   teacherDungeonUnlockAll,
   teacherDungeonInstantWin,
   SoundFX
-} from './dungeon.js?v=15';
+} from './dungeon.js?v=16';
 import {
   initTeacherDashboard,
   renderTeacherDashboard
 } from './teacher.js';
 import { openAcademyChestModal, ACADEMY_CHEST_COST, ACADEMY_EXCLUSIVE_REWARDS } from './academyChest.js';
+import { getMissionDefsForSublevel } from './missions.js';
 
 // Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
 const WORLD_BACKGROUNDS = {
@@ -782,6 +783,10 @@ function openWorldDetail(worldId) {
   ];
 
   world.sublevels.forEach((sub, idx) => {
+    const missionDefs = getMissionDefsForSublevel(sub.id);
+    const missionBadgesHtml = missionDefs.map(m =>
+      `<span title="Stern-Ziel: ${m.preview}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-950/80 border border-amber-400/30 text-amber-200/90">🎯 ${m.short}</span>`
+    ).join('');
     const earnedStars = wData.stars[sub.id] || 0;
     const starDisplay = '⭐'.repeat(earnedStars) + '☆'.repeat(5 - earnedStars);
     const access = isSublevelUnlocked(worldId, sub);
@@ -805,6 +810,9 @@ function openWorldDetail(worldId) {
     } ${!access.unlocked ? 'opacity-65' : ''}`;
 
     row.innerHTML = `
+      <div class="flex flex-wrap items-center gap-2 mb-2 sm:mb-0 text-xs">
+        ${missionBadgesHtml}
+      </div>
       <div class="flex items-center gap-3.5">
         <div class="w-12 h-12 rounded-xl bg-slate-950/75 border border-white/10 flex items-center justify-center shrink-0">
           ${!access.unlocked ? '<span class="text-xl">🔒</span>' : (sub.isBoss ? bossImgHtml : subBossImgHtml)}

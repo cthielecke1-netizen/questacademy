@@ -14,6 +14,7 @@ import {
 import { preloadAllAssets, CutSprites, spriteImg, getWorldGemMeta } from './sprites.js';
 import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
 import { MusicEngine } from './music.js';
+import { evaluateSublevelMissions } from './missions.js';
 
 /* ================= 1. RETRO WEB-AUDIO SOUND-ENGINE ================= */
 export const SoundFX = (() => {
@@ -899,6 +900,13 @@ export async function startDungeonRun(worldId, subConfig, onFinish) {
     heartsLost: 0,
     healPotionsUsed: 0,
     streak: 0,
+    maxStreak: 0,
+    bossRoomHits: 0,
+    bagPotionsUsed: 0,
+    quizCancels: 0,
+    gemsSpentInRun: 0,
+    totalAnswerTimeMs: 0,
+    answeredQuestionsCount: 0,
     rubiesEarnedInRun: 0,
     diamondsEarnedInRun: 0,
     paused: false,
@@ -1172,6 +1180,9 @@ function damagePlayer(reasonMsg, options = { ignoreInvuln: false, knockFromX: nu
 
   GS.hearts = Math.max(0, GS.hearts - 1);
   GS.heartsLost += 1;
+  if (!GS.inInterior && GS.currentRoomId === GS.finalRoomId) {
+    GS.bossRoomHits = (GS.bossRoomHits || 0) + 1;
+  }
   SoundFX.enemyHit();
   updateDungeonHUD();
   showToast(reasonMsg, '💔');
@@ -1350,6 +1361,7 @@ function openMarketStallModal(stallKind) {
         const pid = btn.dataset.stallPotion;
         const cost = Number(btn.dataset.price);
         if (!spendWorldGems(GS.worldId, cost)) return;
+        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
         const pDef = POTION_CATALOG.find(x => x.id === pid);
         addPotion(GS.worldId, pid, 1);
         SoundFX.pickup();
@@ -1362,6 +1374,8 @@ function openMarketStallModal(stallKind) {
     if (restBtn) {
       restBtn.onclick = () => {
         if ((GS.hearts >= GS.maxHearts && GS.mana >= GS.maxMana) || !spendWorldGems(GS.worldId, 8)) return;
+        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
+        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + 8;
         GS.hearts = Math.min(GS.maxHearts, GS.hearts + 1);
         GS.mana = Math.min(GS.maxMana, GS.mana + 1);
         SoundFX.pickup();
@@ -1375,6 +1389,7 @@ function openMarketStallModal(stallKind) {
         const eqId = btn.dataset.stallPerm;
         const cost = Number(btn.dataset.price);
         if (wData.weapons.includes(eqId) || !spendWorldGems(GS.worldId, cost)) return;
+        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
         const eqObj = wContent.equipment.find(e => e.id === eqId);
         wData.weapons.push(eqId);
         saveState();
@@ -1470,6 +1485,7 @@ function openCartographerModal(room) {
   if (buyBtn) {
     buyBtn.onclick = () => {
       if (GS.hasMap || !spendWorldGems(GS.worldId, price)) return;
+      GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
       GS.hasMap = true;
       if (room.mapChest) room.mapChest.opened = true;
       SoundFX.secret();
@@ -1609,6 +1625,7 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
       clearInterval(quizUnlockInterval);
       quizUnlockInterval = null;
       activeQuiz.inputLocked = false;
+      activeQuiz.unlockedAtMs = performance.now();
       lockNotice.remove();
       optionBtns.forEach(b => {
         if (!b.classList.contains('eliminated') && !activeQuiz.answered) {
@@ -1755,6 +1772,10 @@ function useScrollInQuiz() {
 
   GS.scrollUsedInRun = true;
   activeQuiz.answered = true;
+  if (activeQuiz.unlockedAtMs) {
+    GS.totalAnswerTimeMs = (GS.totalAnswerTimeMs || 0) + Math.max(0, performance.now() - activeQuiz.unlockedAtMs);
+    GS.answeredQuestionsCount = (GS.answeredQuestionsCount || 0) + 1;
+  }
   activeQuiz.wasCorrect = true;
   if (activeQuiz.lockKey && GS.lockedQuestions) delete GS.lockedQuestions[activeQuiz.lockKey];
   showToast(`Merksatz: ${activeQuiz.qObj.explanation}`, '📜');
@@ -1808,6 +1829,7 @@ function answerQuiz(idx, timedOut = false) {
     SoundFX.correct();
     activeQuiz.wasCorrect = true;
     GS.streak += 1;
+    GS.maxStreak = Math.max(GS.maxStreak || 0, GS.streak);
     let streakGain = GS.streak >= 2 ? Math.min(8, GS.streak * 2) : 2;
     if (GS.hasStreakRing && GS.streak >= 2) streakGain += 2;
     if (GS.activePetId === 'pet_griffin') streakGain += 1;
@@ -2497,18 +2519,8 @@ function finishVictory() {
   GS.active = false;
   MusicEngine.playVictoryFanfare();
 
-  const allRoomsVisited = GS.rooms.every(r => r.visited);
-  const allChestsOpened = GS.rooms.every(r => !r.chest || r.chest.opened);
-  const allEnemiesDefeated = GS.rooms.every(r => !r.enemy || r.enemy.defeated);
-
-  const criteria = [
-    { label: 'Keine Frage falsch beantwortet', met: GS.wrongAnswers === 0 },
-    { label: `Am Ende volle Herzen (${GS.hearts}/${GS.maxHearts} ❤️)`, met: GS.hearts >= GS.maxHearts },
-    { label: `Am Ende volles Mana (${GS.mana}/${GS.maxMana} 💧)`, met: GS.mana >= GS.maxMana },
-    { label: 'Alle Level-Truhen & Gegner geschafft', met: allChestsOpened && allEnemiesDefeated },
-    { label: 'Alle Orte entdeckt', met: allRoomsVisited }
-  ];
-
+ const evaluated = evaluateSublevelMissions(GS);
+  const criteria = evaluated.map(m => ({ label: m.label, met: m.ok }));
   const stars = criteria.filter(c => c.met).length;
   const clearBonus = awardRubies(GS.subConfig.isBoss ? 25 : 10, GS.worldId);
 
@@ -2700,16 +2712,16 @@ function updateDungeonHUD() {
   const enemiesDone = GS.rooms.filter(r => r.enemy && r.enemy.defeated).length;
   const enemiesTotal = GS.rooms.filter(r => r.enemy).length;
 
-  const checks = [
-    { ok: GS.wrongAnswers === 0, text: 'Keine falsche Antwort' },
-    { ok: GS.hearts >= GS.maxHearts, text: `Volle Herzen am Ende (${GS.hearts}/${GS.maxHearts})` },
-    { ok: GS.mana >= GS.maxMana, text: `Volles Mana am Ende (${GS.mana}/${GS.maxMana})` },
-    { ok: chestsDone === chestsTotal && enemiesDone === enemiesTotal, text: `Truhen (${chestsDone}/${chestsTotal}) & Gegner (${enemiesDone}/${enemiesTotal})` },
-    { ok: visitedCount === GS.rooms.length, text: `Alle Orte entdeckt (${visitedCount}/${GS.rooms.length})` }
-  ];
-  document.getElementById('dg-stars-checklist').innerHTML = checks.map(c =>
-    `<div class="${c.ok ? 'text-emerald-300' : 'text-amber-400/80'}">${c.ok ? '⭐' : '☆'} ${c.text}</div>`
-  ).join('');
+  const checks = evaluateSublevelMissions(GS);
+  document.getElementById('dg-stars-checklist').innerHTML = checks.map(c => {
+    if (c.ok) {
+      return `<div class="text-emerald-300 font-semibold">⭐ ${c.text}</div>`;
+    }
+    if (c.failed) {
+      return `<div class="text-rose-400/90 line-through">✕ ${c.text}</div>`;
+    }
+    return `<div class="text-amber-300/90">☆ ${c.text}</div>`;
+  }).join('');
 
   renderQuickDeckHUD();
   drawMinimap();
@@ -2869,22 +2881,26 @@ function useShopPotionInDungeon(potionId) {
     if (consumePotion(GS.worldId, potionId)) {
       GS.hearts = Math.min(GS.maxHearts, GS.hearts + 1);
       GS.healPotionsUsed += 1;
+      GS.bagPotionsUsed = (GS.bagPotionsUsed || 0) + 1;
       SoundFX.pickup(); showToast('+1 Herz geheilt!', '🧪');
     }
   } else if (potionId === 'potion_mana') {
     if (GS.mana >= GS.maxMana) return showToast('Dein Mana ist bereits voll!', '💧');
     if (consumePotion(GS.worldId, potionId)) {
       GS.mana = Math.min(GS.maxMana, GS.mana + 2);
+      GS.bagPotionsUsed = (GS.bagPotionsUsed || 0) + 1;
       SoundFX.pickup(); showToast('+2 Mana aufgefüllt!', '🔷');
     }
   } else if (potionId === 'potion_shield') {
     if (consumePotion(GS.worldId, potionId)) {
       GS.shieldCharges += 1;
+      GS.bagPotionsUsed = (GS.bagPotionsUsed || 0) + 1;
       SoundFX.pickup(); showToast('Schutz-Schild aktiv!', '🛡️');
     }
   } else if (potionId === 'potion_hourglass') {
     const doubledSec = GS.isBossDungeon ? 60 : 90;
     if (GS.hourglassActive) {
+      GS.bagPotionsUsed = (GS.bagPotionsUsed || 0) + 1;
       return showToast(`⏳ Deine Sanduhr läuft bereits (${doubledSec}s pro Endgegner-Frage aktiv)!`, '⏳');
     }
     if (consumePotion(GS.worldId, 'potion_hourglass')) {
@@ -3951,6 +3967,7 @@ function setupControls() {
 
   document.getElementById('btnCancelQuiz').onclick = () => {
     if (!activeQuiz || activeQuiz.answered) return;
+    GS.quizCancels = (GS.quizCancels || 0) + 1;
     clearQuizTimer();
     const cb = activeQuiz.onCancel;
     setQuizScrollLock(false);
@@ -4148,5 +4165,18 @@ export function teacherDungeonInstantWin() {
     if (r.chest) r.chest.opened = true;
     if (r.enemy) r.enemy.defeated = true;
   });
+  GS.maxStreak = 10;
+  GS.heartsLost = 0;
+  GS.bossRoomHits = 0;
+  GS.manaSpent = 0;
+  GS.bagPotionsUsed = 0;
+  GS.scrollUsedInRun = false;
+  GS.hourglassActive = false;
+  GS.quizCancels = 0;
+  GS.gemsSpentInRun = 0;
+  GS.answeredQuestionsCount = 5;
+  GS.totalAnswerTimeMs = 25000; // Ø 5,0s
+  const needsMap = (GS.subConfig?.id && ['1-2', '2-3', '3-1', '4-3'].includes(GS.subConfig.id));
+  GS.hasMap = needsMap;
   finishVictory();
 }
