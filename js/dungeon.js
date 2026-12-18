@@ -8,7 +8,8 @@ import {
   awardRubies,
   getWorldGems,
   spendWorldGems,
-  awardDiamonds
+  awardDiamonds,
+  getDiamonds
 } from './state.js';
 import { preloadAllAssets, CutSprites, spriteImg, getWorldGemMeta } from './sprites.js';
 import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
@@ -2663,15 +2664,24 @@ function renderQuickDeckHUD() {
  const statusEl = document.getElementById('dg-quick-status');
   if (statusEl) {
     const gemMeta     = getWorldGemMeta(GS.worldId);
+    const curGems     = getWorldGems(GS.worldId);
+    const curDiamonds = getDiamonds();
+    // Top-Bar oben live synchron halten (Welt-Edelsteine + Akademie-Diamanten)!
+    const topRubiesEl = document.getElementById('topbar-rubies');
+    if (topRubiesEl) topRubiesEl.textContent = curGems;
+    const topDiamSpan = document.querySelector('#btn-topbar-diamonds span:last-child');
+    if (topDiamSpan) topDiamSpan.textContent = curDiamonds;
     const heartsIcons = '❤️'.repeat(GS.hearts) + '<span class="opacity-30">' + '🖤'.repeat(Math.max(0, GS.maxHearts - GS.hearts)) + '</span>';
     const manaIcons   = '💧'.repeat(GS.mana)   + '<span class="opacity-30">' + '⚪'.repeat(Math.max(0, GS.maxMana - GS.mana)) + '</span>';
-    const gemBadge    = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border ${gemMeta.borderClass} ${gemMeta.textClass} text-xs font-extrabold">${spriteImg(gemMeta.key, gemMeta.emoji, 'w-3.5 h-3.5 inline-block')}<span>${getWorldGems(GS.worldId)}</span></span>`;
+    const gemBadge    = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border ${gemMeta.borderClass} ${gemMeta.textClass} text-xs font-extrabold">${spriteImg(gemMeta.key, gemMeta.emoji, 'w-3.5 h-3.5 inline-block')}<span>${curGems}</span></span>`;
+    const diamBadge   = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-cyan-400/50 text-cyan-300 text-xs font-extrabold">${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 inline-block')}<span>${curDiamonds}</span></span>`;
     const shieldBadge = GS.shieldCharges > 0 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-400/50 text-cyan-200 text-[11px]">🛡️ ${GS.shieldCharges}</span>` : '';
     const hgBadge     = GS.hourglassActive ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/50 text-amber-200 text-[11px]">⏳ 2× Zeit</span>` : '';
     statusEl.innerHTML = `
       <span class="tracking-tight">${heartsIcons}</span>
       <span class="tracking-tight">${manaIcons}</span>
       ${gemBadge}
+      ${diamBadge}
       ${shieldBadge}
       ${hgBadge}
     `;

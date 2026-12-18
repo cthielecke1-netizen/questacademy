@@ -51,7 +51,7 @@ import {
   teacherDungeonUnlockAll,
   teacherDungeonInstantWin,
   SoundFX
-} from './dungeon.js?v=12';
+} from './dungeon.js?v=13';
 import {
   initTeacherDashboard,
   renderTeacherDashboard
