@@ -1,6 +1,6 @@
 // js/chestAnim.js
-// Dekodiert die 3D-Truhen-GIFs (Holz, Eisen, Gold) einzelbildgenau:
-// - Frame 0 = geschlossene Truhe auf der Karte
+// Dekodiert die 3D-Truhen-GIFs (Holz, Eisen, Gold + Kristallblaue Akademie-Truhe) einzelbildgenau:
+// - Frame 0 = geschlossene Truhe auf der Karte / im Menü
 // - Frame 0..Ende = einmalige Öffnungs-Animation im Belohnungs-Overlay (bleibt offen stehen!)
 // - Letzter Frame = dauerhaft offene Truhe auf dem Spielfeld
 
@@ -15,10 +15,58 @@ const CHEST_GIF_SOURCES = {
 const decodedChests = {
   wood: null,
   iron: null,
-  gold: null
+  gold: null,
+  academy: null
 };
 
 let loadPromise = null;
+
+/* --- 4-Stufen-Kristallblau-Shader für die Große Akademie-Truhe (100 % kompatibel auf iOS/Android/Desktop) --- */
+export function buildCrystalChestCanvas(srcCanvas) {
+  if (!srcCanvas) return null;
+  const w = srcCanvas.width, h = srcCanvas.height;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  ctx.drawImage(srcCanvas, 0, 0);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+
+  // Farbverlauf: Tiefes Mitternachts-Saphir -> Gletscher-Kobalt -> Kristall-Cyan -> Eis-Diamant-Weiß
+  const stops = [
+    [7, 22, 46],     // 0.00: Scharfe dunkle Saphir-Konturen & Schatten
+    [3, 88, 145],    // 0.36: Sattes Gletscher-Blau (Truhenkörper)
+    [34, 211, 238],  // 0.70: Leuchtendes Kristall-Cyan (Beschläge & Kanten)
+    [240, 253, 255]  // 1.00: Funkelnder Diamant-Glanz
+  ];
+
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 10) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    let lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    // Vormals goldene Beschläge bekommen extra Kristall-Glanz
+    const goldness = Math.max(0, ((r + g) * 0.5 - b) / 255);
+    lum = Math.min(1, lum * 0.94 + goldness * 0.18);
+
+    let s0, s1, t;
+    if (lum < 0.36) {
+      s0 = stops[0]; s1 = stops[1]; t = lum / 0.36;
+    } else if (lum < 0.70) {
+      s0 = stops[1]; s1 = stops[2]; t = (lum - 0.36) / 0.34;
+    } else {
+      s0 = stops[2]; s1 = stops[3]; t = (lum - 0.70) / 0.30;
+    }
+
+    d[i]     = Math.round(s0[0] + (s1[0] - s0[0]) * t);
+    d[i + 1] = Math.round(s0[1] + (s1[1] - s0[1]) * t);
+    d[i + 2] = Math.round(s0[2] + (s1[2] - s0[2]) * t);
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return out;
+}
 
 /* --- Kompletter, abhängigkeitsfreier GIF89a-Einzelbild-Decoder (iOS/Android/Desktop) --- */
 function lzwDecode(minCodeSize, data, pixelCount) {
@@ -103,7 +151,6 @@ function lzwDecode(minCodeSize, data, pixelCount) {
   return out;
 }
 
-// Entfernt den äußeren schwarzen GIF-Hintergrund per Rand-Flood-Fill (Schlüsselloch innen bleibt schwarz!)
 function removeOuterBlackBackground(rgba, w, h) {
   const topLeftA = rgba[3];
   const topMidA = rgba[((w >> 1) * 4) + 3];
@@ -183,7 +230,7 @@ function decodeGifFrames(arrayBuffer) {
 
   while (pos < bytes.length) {
     const intro = bytes[pos++];
-    if (intro === 0x3B) break; // GIF-Ende
+    if (intro === 0x3B) break;
 
     if (intro === 0x21) {
       const label = bytes[pos++];
@@ -298,7 +345,6 @@ function decodeGifFrames(arrayBuffer) {
 
   if (!rawFrames.length) return null;
 
-  // Gemeinsame Bounding-Box über alle Frames bestimmen, damit geschlossen & offen exakt deckungsgleich sitzen
   let minX = width, minY = height, maxX = 0, maxY = 0;
   for (const fr of rawFrames) {
     for (let y = 0; y < height; y++) {
@@ -334,13 +380,17 @@ function decodeGifFrames(arrayBuffer) {
 }
 
 function syncChestsIntoCutSprites() {
-  ['wood', 'iron', 'gold'].forEach(tier => {
+  ['wood', 'iron', 'gold', 'academy'].forEach(tier => {
     const frames = decodedChests[tier];
     if (frames && frames.length > 0) {
       CutSprites[`chest_${tier}`] = frames[0].canvas;
       CutSprites[`chest_${tier}_open`] = frames[frames.length - 1].canvas;
     }
   });
+  // Fallback für statisches PNG, falls das Gold-GIF nicht vorhanden sein sollte
+  if (!CutSprites.chest_academy && CutSprites.chest_gold) {
+    CutSprites.chest_academy = buildCrystalChestCanvas(CutSprites.chest_gold);
+  }
 }
 
 async function fetchFirstAvailableGif(urls) {
@@ -370,22 +420,32 @@ export async function preloadChestGifs() {
       if (wood) decodedChests.wood = wood;
       if (iron) decodedChests.iron = iron;
       if (gold) decodedChests.gold = gold;
+
+      // Kristallblaue Akademie-Truhe direkt aus allen Einzelbildern der Goldtruhe erzeugen!
+      const baseForAcademy = gold || iron || wood;
+      if (baseForAcademy) {
+        decodedChests.academy = baseForAcademy.map(fr => ({
+          canvas: buildCrystalChestCanvas(fr.canvas),
+          delayMs: fr.delayMs
+        }));
+      }
     })();
   }
   await loadPromise;
   syncChestsIntoCutSprites();
 }
 
-function playFallbackFanfare() {
+function playFallbackFanfare(isCrystal = false) {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
+    const pitchMul = isCrystal ? 1.122 : 1.0; // Kristall-Truhe klingt eine große Sekunde heller & glitzernder!
     const playNote = (freq, duration, type, vol, delay) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+      osc.frequency.setValueAtTime(freq * pitchMul, ctx.currentTime + delay);
       gain.gain.setValueAtTime(vol, ctx.currentTime + delay);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
       osc.connect(gain);
@@ -393,7 +453,6 @@ function playFallbackFanfare() {
       osc.start(ctx.currentTime + delay);
       osc.stop(ctx.currentTime + delay + duration);
     };
-    // Exakt dieselbe "ba-ba-ba-baaaaaa!"-Fanfare für die Shop-Goldtruhe
     const notes = [
       { f: 440.00, t: 0.00, d: 0.11 },
       { f: 466.16, t: 0.12, d: 0.11 },
@@ -401,13 +460,37 @@ function playFallbackFanfare() {
       { f: 523.25, t: 0.37, d: 0.78 }
     ];
     notes.forEach(n => {
-      playNote(n.f, n.d, 'square', 0.085, n.t);
+      playNote(n.f, n.d, isCrystal ? 'triangle' : 'square', 0.085, n.t);
       playNote(n.f * 0.5, n.d, 'triangle', 0.06, n.t);
     });
     playNote(659.25, 0.74, 'triangle', 0.06, 0.37);
     playNote(783.99, 0.74, 'triangle', 0.05, 0.37);
-    playNote(1046.50, 0.70, 'sine', 0.045, 0.40);
+    playNote(1046.50, 0.75, 'sine', 0.055, 0.40);
   } catch {}
+}
+
+// Zeichnet 4 kleine funkelnde 4-Punkt-Kristallsterne um eine Kristall-Truhe
+export function drawCrystalSparkles(ctx, w, h) {
+  const stars = [
+    { x: w * 0.16, y: h * 0.28, r: 5 },
+    { x: w * 0.85, y: h * 0.24, r: 6 },
+    { x: w * 0.14, y: h * 0.72, r: 4 },
+    { x: w * 0.86, y: h * 0.68, r: 4.5 }
+  ];
+  ctx.save();
+  stars.forEach(({ x, y, r }) => {
+    ctx.fillStyle = '#67e8f9';
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.quadraticCurveTo(x, y, x, y + r);
+    ctx.quadraticCurveTo(x, y, x - r, y);
+    ctx.quadraticCurveTo(x, y, x, y - r);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.round(x - 1), Math.round(y - 1), 2, 2);
+  });
+  ctx.restore();
 }
 
 export async function playChestOpeningAnimation({
@@ -425,12 +508,25 @@ export async function playChestOpeningAnimation({
   const existing = document.getElementById('chest-anim-overlay');
   if (existing) existing.remove();
 
+  const isAcademy = tier === 'academy';
   const frames = decodedChests[tier] || decodedChests.iron || decodedChests.gold || decodedChests.wood;
-  const themeStyles = tier === 'gold' || isJackpot
+
+  const themeStyles = isAcademy
+    ? {
+        border: 'border-cyan-300',
+        glow: 'shadow-[0_0_55px_rgba(34,211,238,0.5)]',
+        badgeBg: 'bg-cyan-300 text-slate-950',
+        itemBox: 'border-cyan-300/80 shadow-[0_0_26px_rgba(34,211,238,0.45)]',
+        burstColor: 'bg-cyan-400/35',
+        btn: 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+      }
+    : tier === 'gold' || isJackpot
     ? {
         border: 'border-amber-400',
         glow: 'shadow-[0_0_50px_rgba(251,191,36,0.45)]',
         badgeBg: 'bg-amber-400 text-slate-950',
+        itemBox: 'border-amber-400/60 shadow-[0_0_24px_rgba(251,191,36,0.35)]',
+        burstColor: 'bg-amber-400/30',
         btn: 'bg-amber-500 hover:bg-amber-400 text-slate-950'
       }
     : tier === 'wood'
@@ -438,12 +534,16 @@ export async function playChestOpeningAnimation({
         border: 'border-amber-600/80',
         glow: 'shadow-[0_0_36px_rgba(217,119,6,0.35)]',
         badgeBg: 'bg-amber-500/25 text-amber-200 border border-amber-400/50',
+        itemBox: 'border-amber-500/50 shadow-[0_0_20px_rgba(217,119,6,0.3)]',
+        burstColor: 'bg-amber-500/25',
         btn: 'bg-amber-600 hover:bg-amber-500 text-white'
       }
     : {
         border: 'border-sky-400/80',
         glow: 'shadow-[0_0_40px_rgba(56,189,248,0.35)]',
         badgeBg: 'bg-sky-500/25 text-sky-200 border border-sky-400/50',
+        itemBox: 'border-sky-400/60 shadow-[0_0_22px_rgba(56,189,248,0.3)]',
+        burstColor: 'bg-sky-400/30',
         btn: 'bg-emerald-600 hover:bg-emerald-500 text-white'
       };
 
@@ -457,13 +557,13 @@ export async function playChestOpeningAnimation({
         <span class="inline-block px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider ${themeStyles.badgeBg}">
           ${badge}
         </span>
-        <div id="chest-loot-item" class="mx-auto w-20 h-20 rounded-2xl bg-slate-950/90 border border-amber-400/60 shadow-[0_0_24px_rgba(251,191,36,0.35)] flex items-center justify-center scale-75 transition-transform duration-500">
+        <div id="chest-loot-item" class="mx-auto w-20 h-20 rounded-2xl bg-slate-950/90 border ${themeStyles.itemBox} flex items-center justify-center scale-75 transition-transform duration-500">
           ${itemHtml}
         </div>
       </div>
 
       <div class="relative mx-auto w-44 h-44 flex items-center justify-center">
-        <div id="chest-light-burst" class="absolute inset-4 rounded-full bg-amber-400/0 blur-2xl transition-all duration-500 pointer-events-none"></div>
+        <div id="chest-light-burst" class="absolute inset-4 rounded-full opacity-0 ${themeStyles.burstColor} blur-2xl transition-opacity duration-500 pointer-events-none"></div>
         <canvas id="chest-gif-canvas" width="200" height="200" class="w-40 h-40 relative z-10"></canvas>
       </div>
 
@@ -484,7 +584,7 @@ export async function playChestOpeningAnimation({
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = true;
 
-  const drawChestCanvas = (srcCanvas) => {
+  const drawChestCanvas = (srcCanvas, showSparkles = false) => {
     if (!srcCanvas) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const scale = Math.min((canvas.width - 16) / srcCanvas.width, (canvas.height - 16) / srcCanvas.height);
@@ -493,6 +593,7 @@ export async function playChestOpeningAnimation({
     const dx = Math.round((canvas.width - dw) / 2);
     const dy = Math.round(canvas.height - dh - 8);
     ctx.drawImage(srcCanvas, dx, dy, dw, dh);
+    if (isAcademy && showSparkles) drawCrystalSparkles(ctx, canvas.width, canvas.height);
   };
 
   let closed = false;
@@ -516,9 +617,9 @@ export async function playChestOpeningAnimation({
 
   const revealLootUI = () => {
     if (soundFX?.chest) soundFX.chest();
-    else playFallbackFanfare();
+    else playFallbackFanfare(isAcademy);
 
-    overlay.querySelector('#chest-light-burst')?.classList.replace('bg-amber-400/0', 'bg-amber-400/30');
+    overlay.querySelector('#chest-light-burst')?.classList.remove('opacity-0');
     const hdr = overlay.querySelector('#chest-loot-header');
     const itm = overlay.querySelector('#chest-loot-item');
     const txt = overlay.querySelector('#chest-loot-text');
@@ -535,16 +636,15 @@ export async function playChestOpeningAnimation({
     }, 320);
   };
 
-  // Einmalige GIF-Abspielsequenz von Frame 0 (zu) bis letzter Frame (offen!)
   if (frames && frames.length > 0) {
-    drawChestCanvas(frames[0].canvas);
+    drawChestCanvas(frames[0].canvas, false);
     let idx = 0;
     let lootShown = false;
     const triggerAt = Math.max(1, Math.floor(frames.length * 0.72));
 
     const playNext = () => {
       if (closed) return;
-      drawChestCanvas(frames[idx].canvas);
+      drawChestCanvas(frames[idx].canvas, idx >= triggerAt);
 
       if (!lootShown && idx >= triggerAt) {
         lootShown = true;
@@ -563,9 +663,8 @@ export async function playChestOpeningAnimation({
 
     setTimeout(playNext, 160);
   } else {
-    // Fallback, falls GIFs noch nicht im assets-Ordner liegen
     const fallbackSpr = CutSprites[`chest_${tier}`] || CutSprites.chest_iron;
-    drawChestCanvas(fallbackSpr);
+    drawChestCanvas(fallbackSpr, isAcademy);
     setTimeout(revealLootUI, 220);
   }
 }

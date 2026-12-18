@@ -14,7 +14,7 @@ addWorldGems,
 isWorldUnlocked
 } from './state.js';
 import { CutSprites, spriteImg, preloadAllAssets, getWorldGemMeta } from './sprites.js';
-import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
+import { playChestOpeningAnimation, preloadChestGifs, drawCrystalSparkles } from './chestAnim.js';
 
 export const ACADEMY_CHEST_COST = 10;
 export const ACADEMY_PITY_LIMIT = 10;
@@ -57,15 +57,16 @@ function buildDiamondBar(subtitle = 'Globales Meilenstein-Guthaben') {
 }
 
 function drawChestCanvas() {
- const c = document.getElementById('academy-chest-canvas');
- if (c && CutSprites.chest_gold) {
-   const cctx = c.getContext('2d');
-   cctx.clearRect(0, 0, c.width, c.height);
-   const src = CutSprites.chest_gold;
-   const sc = Math.min((c.width - 8) / src.width, (c.height - 8) / src.height);
-   const dw = Math.round(src.width * sc), dh = Math.round(src.height * sc);
-   cctx.drawImage(src, Math.round((c.width - dw) / 2), Math.round(c.height - dh - 4), dw, dh);
- }
+  const c = document.getElementById('academy-chest-canvas');
+  const src = CutSprites.chest_academy || CutSprites.chest_gold;
+  if (c && src) {
+    const cctx = c.getContext('2d');
+    cctx.clearRect(0, 0, c.width, c.height);
+    const sc = Math.min((c.width - 10) / src.width, (c.height - 10) / src.height);
+    const dw = Math.round(src.width * sc), dh = Math.round(src.height * sc);
+    cctx.drawImage(src, Math.round((c.width - dw) / 2), Math.round(c.height - dh - 4), dw, dh);
+    drawCrystalSparkles(cctx, c.width, c.height);
+  }
 }
 
 Promise.all([preloadAllAssets(), preloadChestGifs()]).then(() => {
@@ -284,7 +285,7 @@ function resolveAcademyOutcome(isCorrect, question, quizWorldId) {
      if (pick.type === 'title') playerState.equippedTitle = pick.titleId;
 
      animConfig = {
-       tier: 'gold',
+       tier: 'academy',
        badge: '🌈 JACKPOT (10 %) – EXKLUSIVER SCHATZ!',
        itemHtml: `<span class="text-4xl">${pick.icon}</span>`,
        title: pick.name,
@@ -303,7 +304,7 @@ function resolveAcademyOutcome(isCorrect, question, quizWorldId) {
      addPotion(highestWorld, 'potion_scroll', 1);
      addPotion(highestWorld, 'potion_hourglass', 1);
      animConfig = {
-       tier: 'gold',
+       tier: 'academy',
        badge: '📜 MEISTER-JOKER-PAKET!',
        itemHtml: `<div class="flex items-center gap-2">${spriteImg('icon_scroll', '📜', 'w-12 h-12')}${spriteImg('icon_hourglass', '⏳', 'w-12 h-12')}</div>`,
        title: '1x Weisheits-Rolle & 1x Chronos-Sanduhr!',
@@ -320,7 +321,7 @@ function resolveAcademyOutcome(isCorrect, question, quizWorldId) {
      // 50 % Chance (50..100): Großer Edelstein-Tribut
      addWorldGems(highestWorld, 60);
      animConfig = {
-       tier: 'gold',
+       tier: 'academy',
        badge: `💰 GROSSER EDELSTEIN-TRIBUT (WELT ${highestWorld})`,
        itemHtml: spriteImg(gemMeta.key, gemMeta.emoji, 'w-14 h-14'),
        title: `+60 ${gemMeta.name} für Welt ${highestWorld}!`,

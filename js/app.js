@@ -51,7 +51,7 @@ import {
   teacherDungeonUnlockAll,
   teacherDungeonInstantWin,
   SoundFX
-} from './dungeon.js?v=13';
+} from './dungeon.js?v=14';
 import {
   initTeacherDashboard,
   renderTeacherDashboard
@@ -663,7 +663,7 @@ function renderWorlds() {
     acadBanner.innerHTML = `
       <div class="flex items-center gap-3.5">
         <div class="w-12 h-12 rounded-xl bg-slate-950/90 border border-cyan-400/50 flex items-center justify-center shrink-0">
-          ${spriteImg('chest_gold', '🧰', 'w-9 h-9')}
+          ${spriteImg('chest_academy', '💎', 'w-9 h-9')}
         </div>
         <div>
           <div class="flex flex-wrap items-center gap-2">

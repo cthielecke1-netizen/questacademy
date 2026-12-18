@@ -2063,7 +2063,10 @@ function buildCutSprites() {
   }
   if (RawImages.chest1) CutSprites.chest_wood = cropToCanvas(RawImages.chest1, 0, 40, 256, 216, 32, 30);
   if (RawImages.chest2) CutSprites.chest_iron = cropToCanvas(RawImages.chest2, 0, 40, 256, 216, 32, 30);
-  if (RawImages.chest3) CutSprites.chest_gold = cropToCanvas(RawImages.chest3, 0, 40, 256, 216, 64, 58);
+  if (RawImages.chest3) {
+      CutSprites.chest_gold = cropToCanvas(RawImages.chest3, 0, 40, 256, 216, 64, 58);
+      CutSprites.chest_academy = twoToneTint(CutSprites.chest_gold, '#08203e', '#0ea5e9', '#e0f2fe');
+    }
 
   // 7. ICONS & TROPHÄEN AUS icons.png
   if (RawImages.icons) {
