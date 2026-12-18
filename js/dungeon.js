@@ -1065,11 +1065,19 @@ function showToast(text, icon = '💬') {
   }, 1600);
 }
 
-function spawnRubyOverhead(amount, doubled = false) {
-  if (!GS || !amount || amount <= 0) return;
-  SoundFX.ruby();
+const WORLD_FLOAT_PALETTE = {
+  1: { border: '#34d399', text: '#a7f3d0', spark: '#10b981', glow: 'rgba(16, 185, 129, 0.65)' },
+  2: { border: '#fb7185', text: '#fda4af', spark: '#f43f5e', glow: 'rgba(251, 113, 133, 0.65)' },
+  3: { border: '#38bdf8', text: '#bae6fd', spark: '#0ea5e9', glow: 'rgba(56, 189, 248, 0.65)' },
+  4: { border: '#fbbf24', text: '#fde68a', spark: '#f59e0b', glow: 'rgba(251, 191, 36, 0.65)' }
+};
 
-  const sparks = Array.from({ length: 6 }, (_, i) => {
+function spawnRubyOverhead(amount, doubled = false, diamondsEarned = 0) {
+  if (!GS) return;
+  const gemMeta = getWorldGemMeta(GS.worldId);
+  const pal = WORLD_FLOAT_PALETTE[GS.worldId] || WORLD_FLOAT_PALETTE[1];
+
+  const makeSparks = () => Array.from({ length: 6 }, (_, i) => {
     const angle = (Math.PI * 2 * i) / 6 + (Math.random() * 0.4 - 0.2);
     return {
       vx: Math.cos(angle) * (0.7 + Math.random() * 0.6),
@@ -1078,20 +1086,65 @@ function spawnRubyOverhead(amount, doubled = false) {
     };
   });
 
-  GS.floatingRewards.push({
-    amount, doubled, offsetY: -34, age: 0, maxAge: 68, sparks
-  });
+  if (amount > 0) {
+    SoundFX.ruby();
+    GS.floatingRewards.push({
+      kind: 'gem',
+      spriteKey: gemMeta.key,
+      borderCol: doubled ? '#facc15' : pal.border,
+      textCol: doubled ? '#fde047' : pal.text,
+      sparkCol: pal.spark,
+      amount,
+      doubled,
+      offsetY: -34,
+      age: 0,
+      maxAge: 68,
+      sparks: makeSparks()
+    });
 
-  const topRubyEl = document.getElementById('topbar-rubies');
-  const badgeBox = topRubyEl?.parentElement;
-  if (badgeBox) {
-    badgeBox.style.transition = 'transform 0.18s ease, box-shadow 0.18s ease';
-    badgeBox.style.transform = 'scale(1.18)';
-    badgeBox.style.boxShadow = '0 0 14px rgba(251, 113, 133, 0.65)';
+    const badgeBox = document.getElementById('topbar-rubies')?.parentElement;
+    if (badgeBox) {
+      badgeBox.style.transition = 'transform 0.18s ease, box-shadow 0.18s ease';
+      badgeBox.style.transform = 'scale(1.18)';
+      badgeBox.style.boxShadow = `0 0 14px ${pal.glow}`;
+      setTimeout(() => {
+        badgeBox.style.transform = 'scale(1)';
+        badgeBox.style.boxShadow = 'none';
+      }, 240);
+    }
+  }
+
+  // Falls zusätzlich ein Akademie-Diamant verdient wurde -> leicht versetzt darüber aufsteigen lassen!
+  if (diamondsEarned > 0) {
     setTimeout(() => {
-      badgeBox.style.transform = 'scale(1)';
-      badgeBox.style.boxShadow = 'none';
-    }, 240);
+      if (!GS || !GS.active) return;
+      SoundFX.secret();
+      GS.floatingRewards.push({
+        kind: 'diamond',
+        spriteKey: 'icon_diamond',
+        borderCol: '#22d3ee',
+        textCol: '#cffafe',
+        sparkCol: '#67e8f9',
+        amount: diamondsEarned,
+        doubled: false,
+        extraTag: 'DIAMANT!',
+        offsetY: -54,
+        age: 0,
+        maxAge: 82,
+        sparks: makeSparks()
+      });
+
+      const diamBox = document.getElementById('btn-topbar-diamonds');
+      if (diamBox) {
+        diamBox.style.transition = 'transform 0.22s ease, box-shadow 0.22s ease';
+        diamBox.style.transform = 'scale(1.22)';
+        diamBox.style.boxShadow = '0 0 16px rgba(34, 211, 238, 0.8)';
+        setTimeout(() => {
+          diamBox.style.transform = 'scale(1)';
+          diamBox.style.boxShadow = 'none';
+        }, 300);
+      }
+    }, amount > 0 ? 180 : 0);
   }
 }
 
@@ -1124,12 +1177,12 @@ function damagePlayer(reasonMsg, options = { ignoreInvuln: false, knockFromX: nu
   showToast(reasonMsg, '💔');
 
   if (GS.hearts <= 0) {
-  GS.active = false;
-  MusicEngine.playGameOverJingle();
-  setTimeout(() => onDungeonFinishCallback({
-      victory,
-      stars,
-      criteria,
+    GS.active = false;
+    MusicEngine.playGameOverJingle();
+    setTimeout(() => onDungeonFinishCallback({
+      victory: false,
+      stars: 0,
+      criteria: [],
       rubiesEarned: GS.rubiesEarnedInRun,
       diamondsEarned: GS.diamondsEarnedInRun || 0,
       wrongAnswers: GS.wrongAnswers,
@@ -1761,14 +1814,19 @@ function answerQuiz(idx, timedOut = false) {
     const res = awardRubies(streakGain, GS.worldId);
     const gemMeta = getWorldGemMeta(GS.worldId);
     GS.rubiesEarnedInRun += res.finalAmount;
-    GS.pendingRubyPopup = { amount: res.finalAmount, doubled: res.doubled };
-
     let diamondBonusTxt = '';
+    let earnedDiamondNow = 0;
     if (GS.streak > 0 && GS.streak % 5 === 0) {
       awardDiamonds(1);
+      earnedDiamondNow = 1;
       GS.diamondsEarnedInRun = (GS.diamondsEarnedInRun || 0) + 1;
       diamondBonusTxt = ' • 💎 +1 Akademie-Diamant (5er-Serie!)';
     }
+    GS.pendingRubyPopup = {
+      amount: res.finalAmount,
+      doubled: res.doubled,
+      diamonds: earnedDiamondNow
+    };
 
     fb.className = 'rounded-lg p-3.5 mb-4 border-2 bg-emerald-950/85 border-emerald-400 text-emerald-100 text-xs sm:text-sm';
     fbTitle.textContent = `✅ RICHTIG! (Serie ${GS.streak}x -> +${res.finalAmount} ${gemMeta.name}${diamondBonusTxt})`;
@@ -2269,7 +2327,7 @@ function performAction() {
                     if (GS.pendingRubyPopup) {
                       const pop = GS.pendingRubyPopup;
                       GS.pendingRubyPopup = null;
-                      spawnRubyOverhead(pop.amount, pop.doubled);
+                      spawnRubyOverhead(pop.amount, pop.doubled, pop.diamonds || 0);
                     }
                   }
                   updateDungeonHUD();
@@ -2382,7 +2440,7 @@ function performAction() {
                   if (GS.pendingRubyPopup) {
                     const pop = GS.pendingRubyPopup;
                     GS.pendingRubyPopup = null;
-                    spawnRubyOverhead(pop.amount, pop.doubled);
+                    spawnRubyOverhead(pop.amount, pop.doubled, pop.diamonds || 0);
                   }
                 }
                 updateDungeonHUD();
@@ -3204,6 +3262,31 @@ function drawTileOrFallback(ctx, sprite, fallbackColor, px, py, w = 32, h = 32) 
   else { ctx.fillStyle = fallbackColor; ctx.fillRect(px, py, w, h); }
 }
 
+const DOOR_DIR_ANGLE = {
+  N: 0,
+  E: Math.PI / 2,
+  S: Math.PI,
+  W: -Math.PI / 2
+};
+
+function drawOrientedTile(ctx, sprite, fallbackColor, px, py, dirKey = 'N', w = 32, h = 32) {
+  const angle = DOOR_DIR_ANGLE[dirKey] || 0;
+  if (!sprite) {
+    ctx.fillStyle = fallbackColor;
+    ctx.fillRect(px, py, w, h);
+    return;
+  }
+  if (angle === 0) {
+    ctx.drawImage(sprite, px, py, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.translate(px + w / 2, py + h / 2);
+  ctx.rotate(angle);
+  ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
 function renderInteriorRoom(ctx, room) {
   // === FALL 1: BEGEHBARES HÄNDLERZELT MIT 3 ASYNCHRON ARBEITENDEN HÄNDLERN ===
   if (room.interiorKind === 'tent') {
@@ -3281,7 +3364,7 @@ function renderInteriorRoom(ctx, room) {
 
     const nearNpc = Math.hypot(GS.player.x - nx, GS.player.y - ny) < 52;
     if (!GS.hasMap) {
-      drawPrompt(ctx, nx, ny - 36, nearNpc ? `[E] Karte kaufen (${room.mapNpc.price} Rubine)` : '🧭 Kartograph', nearNpc ? '#38bdf8' : '#e2e8f0');
+      drawPrompt(ctx, nx, ny - 36, nearNpc ? `[E] Karte kaufen (${room.mapNpc.price} ${getWorldGemMeta(GS.worldId).name})` : '🧭 Kartograph', nearNpc ? '#38bdf8' : '#e2e8f0');
     } else if (nearNpc) {
       drawPrompt(ctx, nx, ny - 36, '[E] Kartograph Aurelius', '#86efac');
     }
@@ -3358,7 +3441,7 @@ function renderCanvas() {
               ctx.fillRect(px + 14, py + 6, 4, 20);
             } else {
               drawTileOrFallback(ctx, theme.dgOrnate, '#475359', px, py);
-              drawTileOrFallback(ctx, isOpen ? theme.dgGateOpen : theme.dgGateLocked, '#eab308', px, py);
+              drawOrientedTile(ctx, isOpen ? theme.dgGateOpen : theme.dgGateLocked, '#eab308', px, py, dirKey);
 
               if (!isOpen && dtype === 'boss') {
                 ctx.strokeStyle = '#facc15';
@@ -3386,7 +3469,7 @@ function renderCanvas() {
             const dirKey = y === 0 ? 'N' : y === ROOM_TILES - 1 ? 'S' : x === 0 ? 'W' : 'E';
             const nbId = room.doors[dirKey];
             const isOpen = GS.unlockedEdges.has(edgeKey(room.id, nbId));
-            drawTileOrFallback(ctx, isOpen ? theme.barrierOpen : theme.barrierLocked, '#366328', px, py);
+            drawOrientedTile(ctx, isOpen ? theme.barrierOpen : theme.barrierLocked, '#366328', px, py, dirKey);
           }
         }
       }
@@ -3578,7 +3661,15 @@ function renderCanvas() {
   }
 
   // Magische Kleiderschrank-Aura exakt auf Fußhöhe (p.y + 8) unter den Stiefeln des Helden!
-  const auraColors = { emerald: '#4ade80', arcane: '#c084fc', flame: '#fb923c', gold: '#facc15' };
+  const auraColors = {
+    emerald: '#4ade80',
+    arcane: '#c084fc',
+    flame: '#fb923c',
+    gold: '#facc15',
+    tesla: '#22d3ee',
+    stardust: '#e879f9',
+    prism: `hsl(${(tick * 3) % 360}, 90%, 62%)`
+  };
   const activeAuraCol = auraColors[playerState.equippedAura];
   if (activeAuraCol) {
     const aPulse = 1 + Math.sin(tick * 0.12) * 0.12;
@@ -3703,39 +3794,43 @@ function renderCanvas() {
   }
 
   // Schwebende Rubin-Animation
+  // Schwebende Welt-Edelstein- & Akademie-Diamant-Animation über dem Heldenkopf
   if (GS.floatingRewards && GS.floatingRewards.length > 0) {
+    const fallbackGemMeta = getWorldGemMeta(GS.worldId);
     GS.floatingRewards.forEach(fr => {
       const progress = fr.age / fr.maxAge;
-      const alpha = progress < 0.7 ? 1 : Math.max(0, 1 - (progress - 0.7) / 0.3);
-      const scale = fr.age < 10 ? 0.7 + (fr.age / 10) * 0.45 : 1.05;
+      const alpha = progress < 0.72 ? 1 : Math.max(0, 1 - (progress - 0.72) / 0.28);
+      const scale = fr.age < 10 ? 0.7 + (fr.age / 10) * 0.45 : 1.06;
       const cx = Math.round(p.x), cy = Math.round(p.y + fr.offsetY);
 
       ctx.save();
       ctx.globalAlpha = alpha;
       fr.sparks.forEach((s, idx) => {
-        if (fr.age > 34) return;
-        ctx.fillStyle = idx % 2 === 0 ? '#fde047' : '#fb7185';
+        if (fr.age > 38) return;
+        ctx.fillStyle = idx % 2 === 0 ? '#fde047' : (fr.sparkCol || '#34d399');
         ctx.fillRect(Math.round(cx + s.ox), Math.round(cy + s.oy), 2, 2);
       });
 
       ctx.translate(cx, cy);
       ctx.scale(scale, scale);
-      const label = `+${fr.amount}` + (fr.doubled ? ' (2x!)' : '');
+      const suffix = fr.extraTag ? ` ${fr.extraTag}` : (fr.doubled ? ' (2x!)' : '');
+      const label = `+${fr.amount}${suffix}`;
       ctx.font = '900 12px Inter, sans-serif';
       const textW = ctx.measureText(label).width;
       const totalW = 18 + textW;
       const startX = -Math.round(totalW / 2);
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
       ctx.beginPath();
       ctx.roundRect(startX - 5, -10, totalW + 10, 20, 8);
       ctx.fill();
-      ctx.strokeStyle = fr.doubled ? '#facc15' : '#fb7185';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = fr.borderCol || '#34d399';
+      ctx.lineWidth = fr.kind === 'diamond' ? 1.6 : 1.2;
       ctx.stroke();
 
-      if (CutSprites.icon_ruby) ctx.drawImage(CutSprites.icon_ruby, startX, -8, 15, 15);
-      ctx.fillStyle = fr.doubled ? '#fde047' : '#fda4af';
+      const iconSpr = CutSprites[fr.spriteKey] || CutSprites[fallbackGemMeta.key] || CutSprites.icon_ruby;
+      if (iconSpr) ctx.drawImage(iconSpr, startX, -8, 15, 15);
+      ctx.fillStyle = fr.textCol || '#a7f3d0';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, startX + 17, 0);
@@ -3880,7 +3975,7 @@ function setupControls() {
       if (GS && !GS.paused && GS.pendingRubyPopup) {
         const pop = GS.pendingRubyPopup;
         GS.pendingRubyPopup = null;
-        spawnRubyOverhead(pop.amount, pop.doubled);
+        spawnRubyOverhead(pop.amount, pop.doubled, pop.diamonds || 0);
       }
     } else {
       if (GS) GS.pendingRubyPopup = null;
