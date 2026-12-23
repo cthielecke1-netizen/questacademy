@@ -16,14 +16,29 @@ const decodedChests = {
   wood: null,
   iron: null,
   gold: null,
-  academy: null
+  academy: null,
+  world_1: null,
+  world_2: null,
+  world_3: null,
+  world_4: null,
+  questlord: null,
+  paradox: null
 };
 
 let loadPromise = null;
 
-/* --- 4-Stufen-Kristallblau-Shader für die Große Akademie-Truhe (100 % kompatibel auf iOS/Android/Desktop) --- */
-export function buildCrystalChestCanvas(srcCanvas) {
-  if (!srcCanvas) return null;
+const CHEST_COLOR_RAMPS = {
+  academy:   [[7, 22, 46],   [3, 88, 145],   [34, 211, 238],  [240, 253, 255]], // Kristall-Cyan
+  world_1:   [[6, 36, 22],   [16, 122, 72],  [52, 211, 153],  [236, 253, 245]], // Welt 1: Smaragdgrün
+  world_2:   [[45, 10, 18],  [159, 18, 57],  [251, 113, 133], [255, 241, 242]], // Welt 2: Rubinrot
+  world_3:   [[12, 24, 68],  [29, 78, 216],  [56, 189, 248],  [240, 249, 255]], // Welt 3: Saphirblau
+  world_4:   [[46, 24, 6],   [180, 83, 9],   [250, 204, 21],  [254, 252, 232]], // Welt 4: Topasgold
+  questlord: [[24, 9, 48],   [107, 33, 168], [192, 132, 252], [250, 245, 255]], // Endboss 1: Schatten-Violett
+  paradox:   [[43, 9, 9],    [185, 28, 28],  [249, 115, 22],  [254, 240, 138]]  // Endboss 2: Ur-Flamme
+};
+
+export function buildTintedChestCanvas(srcCanvas, stops) {
+  if (!srcCanvas || !stops) return srcCanvas;
   const w = srcCanvas.width, h = srcCanvas.height;
   const out = document.createElement('canvas');
   out.width = w;
@@ -34,19 +49,10 @@ export function buildCrystalChestCanvas(srcCanvas) {
   const imgData = ctx.getImageData(0, 0, w, h);
   const d = imgData.data;
 
-  // Farbverlauf: Tiefes Mitternachts-Saphir -> Gletscher-Kobalt -> Kristall-Cyan -> Eis-Diamant-Weiß
-  const stops = [
-    [7, 22, 46],     // 0.00: Scharfe dunkle Saphir-Konturen & Schatten
-    [3, 88, 145],    // 0.36: Sattes Gletscher-Blau (Truhenkörper)
-    [34, 211, 238],  // 0.70: Leuchtendes Kristall-Cyan (Beschläge & Kanten)
-    [240, 253, 255]  // 1.00: Funkelnder Diamant-Glanz
-  ];
-
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 10) continue;
     const r = d[i], g = d[i + 1], b = d[i + 2];
     let lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    // Vormals goldene Beschläge bekommen extra Kristall-Glanz
     const goldness = Math.max(0, ((r + g) * 0.5 - b) / 255);
     lum = Math.min(1, lum * 0.94 + goldness * 0.18);
 
@@ -66,6 +72,11 @@ export function buildCrystalChestCanvas(srcCanvas) {
 
   ctx.putImageData(imgData, 0, 0);
   return out;
+}
+
+/* --- 4-Stufen-Kristallblau-Shader für die Große Akademie-Truhe --- */
+export function buildCrystalChestCanvas(srcCanvas) {
+  return buildTintedChestCanvas(srcCanvas, CHEST_COLOR_RAMPS.academy);
 }
 
 /* --- Kompletter, abhängigkeitsfreier GIF89a-Einzelbild-Decoder (iOS/Android/Desktop) --- */
@@ -380,16 +391,19 @@ function decodeGifFrames(arrayBuffer) {
 }
 
 function syncChestsIntoCutSprites() {
-  ['wood', 'iron', 'gold', 'academy'].forEach(tier => {
+  Object.keys(decodedChests).forEach(tier => {
     const frames = decodedChests[tier];
     if (frames && frames.length > 0) {
       CutSprites[`chest_${tier}`] = frames[0].canvas;
       CutSprites[`chest_${tier}_open`] = frames[frames.length - 1].canvas;
     }
   });
-  // Fallback für statisches PNG, falls das Gold-GIF nicht vorhanden sein sollte
-  if (!CutSprites.chest_academy && CutSprites.chest_gold) {
-    CutSprites.chest_academy = buildCrystalChestCanvas(CutSprites.chest_gold);
+  if (CutSprites.chest_gold) {
+    Object.entries(CHEST_COLOR_RAMPS).forEach(([tier, ramp]) => {
+      if (!CutSprites[`chest_${tier}`]) {
+        CutSprites[`chest_${tier}`] = buildTintedChestCanvas(CutSprites.chest_gold, ramp);
+      }
+    });
   }
 }
 
@@ -421,13 +435,15 @@ export async function preloadChestGifs() {
       if (iron) decodedChests.iron = iron;
       if (gold) decodedChests.gold = gold;
 
-      // Kristallblaue Akademie-Truhe direkt aus allen Einzelbildern der Goldtruhe erzeugen!
-      const baseForAcademy = gold || iron || wood;
-      if (baseForAcademy) {
-        decodedChests.academy = baseForAcademy.map(fr => ({
-          canvas: buildCrystalChestCanvas(fr.canvas),
-          delayMs: fr.delayMs
-        }));
+      // Akademie-, Welt-1..4- und Endboss-Truhen direkt aus den Goldtruhen-Frames einfärben!
+      const baseForTinted = gold || iron || wood;
+      if (baseForTinted) {
+        Object.entries(CHEST_COLOR_RAMPS).forEach(([tier, ramp]) => {
+          decodedChests[tier] = baseForTinted.map(fr => ({
+            canvas: buildTintedChestCanvas(fr.canvas, ramp),
+            delayMs: fr.delayMs
+          }));
+        });
       }
     })();
   }
@@ -503,7 +519,9 @@ export async function playChestOpeningAnimation({
   soundFX = null,
   onComplete = null
 } = {}) {
+  if (!decodedChests.wood && !decodedChests.iron && !decodedChests.gold) {
   await preloadChestGifs();
+  }
 
   const existing = document.getElementById('chest-anim-overlay');
   if (existing) existing.remove();
@@ -511,7 +529,60 @@ export async function playChestOpeningAnimation({
   const isAcademy = tier === 'academy';
   const frames = decodedChests[tier] || decodedChests.iron || decodedChests.gold || decodedChests.wood;
 
-  const themeStyles = isAcademy
+  const CUSTOM_TIER_THEMES = {
+      world_1: {
+        border: 'border-emerald-400',
+        glow: 'shadow-[0_0_50px_rgba(16,185,129,0.45)]',
+        badgeBg: 'bg-emerald-400 text-slate-950',
+        itemBox: 'border-emerald-400/70 shadow-[0_0_24px_rgba(16,185,129,0.4)]',
+        burstColor: 'bg-emerald-400/30',
+        btn: 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+      },
+      world_2: {
+        border: 'border-rose-400',
+        glow: 'shadow-[0_0_50px_rgba(244,63,94,0.45)]',
+        badgeBg: 'bg-rose-500 text-white',
+        itemBox: 'border-rose-400/70 shadow-[0_0_24px_rgba(244,63,94,0.4)]',
+        burstColor: 'bg-rose-500/30',
+        btn: 'bg-rose-500 hover:bg-rose-400 text-white'
+      },
+      world_3: {
+        border: 'border-sky-400',
+        glow: 'shadow-[0_0_50px_rgba(56,189,248,0.45)]',
+        badgeBg: 'bg-sky-400 text-slate-950',
+        itemBox: 'border-sky-400/70 shadow-[0_0_24px_rgba(56,189,248,0.4)]',
+        burstColor: 'bg-sky-400/30',
+        btn: 'bg-sky-400 hover:bg-sky-300 text-slate-950'
+      },
+      world_4: {
+        border: 'border-amber-400',
+        glow: 'shadow-[0_0_50px_rgba(251,191,36,0.45)]',
+        badgeBg: 'bg-amber-400 text-slate-950',
+        itemBox: 'border-amber-400/70 shadow-[0_0_24px_rgba(251,191,36,0.4)]',
+        burstColor: 'bg-amber-400/30',
+        btn: 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+      },
+      questlord: {
+        border: 'border-purple-400',
+        glow: 'shadow-[0_0_55px_rgba(192,132,252,0.5)]',
+        badgeBg: 'bg-purple-400 text-slate-950',
+        itemBox: 'border-purple-400/80 shadow-[0_0_26px_rgba(192,132,252,0.45)]',
+        burstColor: 'bg-purple-500/35',
+        btn: 'bg-purple-500 hover:bg-purple-400 text-white'
+      },
+      paradox: {
+        border: 'border-orange-400',
+        glow: 'shadow-[0_0_55px_rgba(249,115,22,0.55)]',
+        badgeBg: 'bg-gradient-to-r from-amber-300 to-orange-500 text-slate-950',
+        itemBox: 'border-orange-400/80 shadow-[0_0_26px_rgba(249,115,22,0.45)]',
+        burstColor: 'bg-orange-500/35',
+        btn: 'bg-gradient-to-r from-orange-500 to-amber-400 hover:brightness-110 text-slate-950'
+      }
+    };
+
+  const themeStyles = CUSTOM_TIER_THEMES[tier]
+    ? CUSTOM_TIER_THEMES[tier]
+    : isAcademy
     ? {
         border: 'border-cyan-300',
         glow: 'shadow-[0_0_55px_rgba(34,211,238,0.5)]',
@@ -549,30 +620,30 @@ export async function playChestOpeningAnimation({
 
   const overlay = document.createElement('div');
   overlay.id = 'chest-anim-overlay';
-  overlay.className = 'fixed inset-0 z-[90] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 select-none';
+  overlay.className = 'fixed inset-0 z-[110] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 select-none';
 
   overlay.innerHTML = `
     <div class="w-full max-w-sm bg-slate-900/95 border-2 ${themeStyles.border} ${themeStyles.glow} rounded-3xl p-5 text-center space-y-3 relative overflow-hidden">
-      <div id="chest-loot-header" class="opacity-0 translate-y-3 transition-all duration-500 space-y-2">
+      <div id="chest-loot-header" class="space-y-2" style="opacity:0; visibility:hidden; transform:translateY(12px); transition:opacity 0.45s ease, transform 0.45s ease;">
         <span class="inline-block px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider ${themeStyles.badgeBg}">
           ${badge}
         </span>
-        <div id="chest-loot-item" class="mx-auto w-20 h-20 rounded-2xl bg-slate-950/90 border ${themeStyles.itemBox} flex items-center justify-center scale-75 transition-transform duration-500">
+        <div id="chest-loot-item" class="mx-auto w-20 h-20 rounded-2xl bg-slate-950/90 border ${themeStyles.itemBox} flex items-center justify-center" style="transform:scale(0.75); transition:transform 0.45s cubic-bezier(0.22,1,0.36,1);">
           ${itemHtml}
         </div>
       </div>
 
       <div class="relative mx-auto w-44 h-44 flex items-center justify-center">
-        <div id="chest-light-burst" class="absolute inset-4 rounded-full opacity-0 ${themeStyles.burstColor} blur-2xl transition-opacity duration-500 pointer-events-none"></div>
+        <div id="chest-light-burst" class="absolute inset-4 rounded-full ${themeStyles.burstColor} blur-2xl pointer-events-none" style="opacity:0; transition:opacity 0.5s ease;"></div>
         <canvas id="chest-gif-canvas" width="200" height="200" class="w-40 h-40 relative z-10"></canvas>
       </div>
 
-      <div id="chest-loot-text" class="opacity-0 translate-y-2 transition-all duration-500 space-y-1">
+      <div id="chest-loot-text" class="space-y-1" style="opacity:0; visibility:hidden; transform:translateY(8px); transition:opacity 0.45s ease, transform 0.45s ease;">
         <h3 class="text-lg font-extrabold text-white">${title}</h3>
         <p class="text-xs text-slate-300 leading-relaxed">${subtitle}</p>
       </div>
 
-      <button id="btn-chest-collect" type="button" class="opacity-0 pointer-events-none w-full py-3 rounded-xl font-extrabold text-sm transition shadow-lg ${themeStyles.btn}">
+      <button id="btn-chest-collect" type="button" class="w-full py-3 rounded-xl font-extrabold text-sm shadow-lg ${themeStyles.btn}" style="opacity:0; visibility:hidden; pointer-events:none; transition:opacity 0.35s ease, transform 0.15s ease;">
         ✨ Einsammeln & Weiter
       </button>
     </div>
@@ -619,20 +690,34 @@ export async function playChestOpeningAnimation({
     if (soundFX?.chest) soundFX.chest();
     else playFallbackFanfare(isAcademy);
 
-    overlay.querySelector('#chest-light-burst')?.classList.remove('opacity-0');
+    const burst = overlay.querySelector('#chest-light-burst');
     const hdr = overlay.querySelector('#chest-loot-header');
     const itm = overlay.querySelector('#chest-loot-item');
     const txt = overlay.querySelector('#chest-loot-text');
     const btn = overlay.querySelector('#btn-chest-collect');
 
-    hdr?.classList.remove('opacity-0', 'translate-y-3');
-    itm?.classList.remove('scale-75');
-    itm?.classList.add('scale-100');
-    txt?.classList.remove('opacity-0', 'translate-y-2');
+    if (burst) burst.style.opacity = '1';
+    if (hdr) {
+      hdr.style.visibility = 'visible';
+      hdr.style.opacity = '1';
+      hdr.style.transform = 'translateY(0)';
+    }
+    if (itm) {
+      itm.style.transform = 'scale(1)';
+    }
+    if (txt) {
+      txt.style.visibility = 'visible';
+      txt.style.opacity = '1';
+      txt.style.transform = 'translateY(0)';
+    }
 
     setTimeout(() => {
       readyToClose = true;
-      btn?.classList.remove('opacity-0', 'pointer-events-none');
+      if (btn) {
+        btn.style.visibility = 'visible';
+        btn.style.opacity = '1';
+        btn.style.pointerEvents = 'auto';
+      }
     }, 320);
   };
 

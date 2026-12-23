@@ -35,11 +35,11 @@ function randomToken() {
 }
 
 export function createInitialProgress(defaultGrade = 7) {
-  const mkSingleGrade = () => {
+  const mkSingleCampaign = () => {
     const mkWorld = (w) => ({
       gems: w === 1 ? 50 : 25,
       stars: { [`${w}-1`]: 0, [`${w}-2`]: 0, [`${w}-3`]: 0, [`${w}-4`]: 0, [`${w}-B`]: 0 },
-      potions: {},
+      potions: {}, // Spiegel für V1-Kompatibilität (Hauptspeicher liegt ab V2 zentral in profile.potions)
       weapons: [],
       medals: [],
       pet: null,
@@ -47,30 +47,85 @@ export function createInitialProgress(defaultGrade = 7) {
       bossDiamondClaimed: false
     });
     return {
+      schemaVersion: 3,
       currencyVersion: 2,
-      rubies: 50, // Abwärtskompatibler Spiegelwert der aktiven Welt
+      rubies: 50,
       diamonds: 0,
       academyPity: 0,
       academyUnlocks: [],
+
+      // Ankleidezimmer (Raum 5)
       equippedOutfit: 'mage',
       equippedAura: 'none',
       equippedTitle: 't_novice',
       preferredPet: 'auto',
       unlockedOutfits: ['mage', 'knight', 'astro', 'royal'],
+      fifthPetUnlocked: false,
+      prestigeUnlocked: false,
+
+      // Neues 4-Slot-Inventar & zentraler Trankgürtel (V2)
+      ownedGear: ['wpn_training', 'arm_novice', 'bts_leather'],
+      equippedGear: {
+        weapon: 'wpn_training',
+        armor: 'arm_novice',
+        boots: 'bts_leather',
+        trinket: null
+      },
+      potions: {
+        potion_heal: 0,
+        potion_mana: 0,
+        potion_shield: 0,
+        potion_hourglass: 0,
+        potion_scroll: 0
+      },
+
+      // Story, Tutorial, Heilige Bücher & Oberwelt-Animationen
+      tutorialDone: false,
+      introSeen: false,
+      sacredBooks: { 1: false, 2: false, 3: false, 4: false },
+      questlordDefeated: false,
+      secretBossDefeated: false,
+      lastHubRoom: 'library',
+      overworldAnimPaths: {}, // Merkt sich bereits abgespielte SNES-Weg-Animationen (z. B. '1-1->1-2': true)
+
+      // Tägliche Truhe & 5-aus-7-Wochenstreak
+      dailyChest: {
+        lastClaimDate: null,    // 'YYYY-MM-DD'
+        claimedDates: [],       // Liste der letzten Datumstage (für rollierendes 7-Tage-Fenster)
+        weeklyClaimedCycles: [] // Verhindert doppeltes Einlösen im selben 7-Tage-Zyklus
+      },
+
       activeWorldId: 1,
       worldsData: { 1: mkWorld(1), 2: mkWorld(2), 3: mkWorld(3), 4: mkWorld(4) }
     };
-  };
+
+    const g = Number(defaultGrade) === 9 ? 9 : 7;
+    const campKey = `phy_${g}`;
+    const p7 = mkSingleCampaign();
+    const p9 = mkSingleCampaign();
+    const active = g === 9 ? p9 : p7;
+
+    return {
+      ...active,
+      activeGrade: g,
+      activeCampaignKey: campKey,
+      profiles: { 7: p7, 9: p9 },
+      campaigns: { phy_7: p7, phy_9: p9 }
+    };
+  }
 
   const g = Number(defaultGrade) === 9 ? 9 : 7;
-  const p7 = mkSingleGrade();
-  const p9 = mkSingleGrade();
+  const campKey = `phy_${g}`;
+  const p7 = mkSingleCampaign();
+  const p9 = mkSingleCampaign();
   const active = g === 9 ? p9 : p7;
 
   return {
     ...active,
     activeGrade: g,
-    profiles: { 7: p7, 9: p9 }
+    activeCampaignKey: campKey,
+    profiles: { 7: p7, 9: p9 },
+    campaigns: { phy_7: p7, phy_9: p9 }
   };
 }
 

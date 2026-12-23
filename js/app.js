@@ -1,6 +1,6 @@
 // js/app.js
 import { renderWardrobeScreen, stopWardrobePreview, enforceValidOutfit, TITLE_CATALOG } from './wardrobe.js';
-import { preloadAllAssets, spriteImg, CutSprites, getWorldGemMeta } from './sprites.js';
+import { preloadAllAssets, spriteImg, CutSprites, getWorldGemMeta, gearIconHtml } from './sprites.js';
 import { WORLD_CONTENT } from './catalog.js';
 import {
   ensureDemoClassIfEmpty,
@@ -34,7 +34,8 @@ import {
   activeGrade,
   switchGradeCampaign,
   getProfileProgressSummary,
-  unlockTrophy, getWorldGems, addWorldGems, getDiamonds, awardDiamonds
+  unlockTrophy, getWorldGems, addWorldGems, getDiamonds, awardDiamonds,
+  unlockGear, equipGearItem, collectSacredBook
 } from './state.js';
 import {
   renderInventoryModal,
@@ -50,14 +51,30 @@ import {
   getActiveDungeonContext,
   teacherDungeonUnlockAll,
   teacherDungeonInstantWin,
+  getDungeonInventorySnapshot,
   SoundFX
-} from './dungeon.js?v=16';
+} from './dungeon.js?v=22';
+import { openInventoryModal, closeInventoryModal } from './inventoryV2.js';
+import {
+  startAcademyHub,
+  stopAcademyHub,
+  pauseAcademyHub,
+  syncHubCompanionAndStats
+} from './academyHub.js';
 import {
   initTeacherDashboard,
   renderTeacherDashboard
 } from './teacher.js';
 import { openAcademyChestModal, ACADEMY_CHEST_COST, ACADEMY_EXCLUSIVE_REWARDS } from './academyChest.js';
 import { getMissionDefsForSublevel } from './missions.js';
+import { SACRED_BOOKS, rollBossChestLoot } from './itemsV2.js';
+import { playChestOpeningAnimation } from './chestAnim.js';
+import { startOverworldScreen, stopOverworldScreen } from './overworldV2.js';
+import { openDailyAndWeeklyChestModal, isAnyDailyOrWeeklyReady } from './dailyChestV2.js';
+import { startStoryAndTutorialFlow } from './storyTutorialV2.js';
+
+export const GAME_VERSION = '2.1';
+export const GAME_COPYRIGHT = '© 2026 Questakademie • c.t.teaching';
 
 // Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
 const WORLD_BACKGROUNDS = {
@@ -146,7 +163,10 @@ function ensureBackgroundLayers() {
   });
 }
 
+let bgRequestSeq = 0;
+
 export async function setSceneBackground(modeKey = 'start') {
+  const mySeq = ++bgRequestSeq;
   ensureBackgroundLayers();
   const imgEl = document.getElementById('dynamic-bg-img');
   const tintEl = document.getElementById('dynamic-bg-tint');
@@ -155,6 +175,7 @@ export async function setSceneBackground(modeKey = 'start') {
   let rawUrl = WORLD_BACKGROUNDS[modeKey] || WORLD_BACKGROUNDS.start;
   if (modeKey === 'start') {
     rawUrl = await resolveStartBackground();
+    if (mySeq !== bgRequestSeq) return; // Abbrechen, falls inzwischen schon ein Welt-Hintergrund gesetzt wurde!
   }
   imgEl.style.backgroundImage = `url("${encodeURI(rawUrl)}")`;
 
@@ -235,7 +256,11 @@ const screens = [
 let currentActiveScreen = null;
 let returnScreenFromWardrobe = 'screen-hub';
 
-export function showScreen(screenId) {
+export function showScreen(screenId, { skipOverworldAutoStart = false } = {}) {
+  if (screenId === 'screen-hub') screenId = 'screen-academy-hub';
+  if (screenId !== 'screen-academy-hub') stopAcademyHub();
+  if (screenId === 'screen-worlds') screenId = 'screen-overworld-map';
+  if (screenId !== 'screen-overworld-map') stopOverworldScreen();
   const targetEl = document.getElementById(screenId);
   if (!targetEl) {
     console.warn('[showScreen] Unbekannte Screen-ID:', screenId, '-> Fallback auf screen-hub');
@@ -272,11 +297,9 @@ export function showScreen(screenId) {
     el.classList.toggle('hidden', el.id !== screenId);
   });
 
-  // Topbar auf dem Login-Screen verstecken, auf allen anderen Screens zeigen
-  const topbar = document.getElementById('app-topbar') || document.querySelector('header');
-  if (topbar) {
-    topbar.classList.toggle('hidden', screenId === 'screen-login');
-  }
+  // Top-Bar bleibt in V2 dauerhaft ausgeblendet; nur die Lehrer-Schwebepille zeigt sich im Testmodus!
+  document.getElementById('top-bar')?.classList.add('hidden');
+  const showTeacherPill = isTeacherMode && screenId !== 'screen-login' && screenId !== 'screen-teacher';
 
   // Avatar oben links in der Topbar klickbar machen -> öffnet jederzeit den Kleiderschrank
   const topAvatarBox = document.getElementById('topbar-avatar')?.parentElement;
@@ -285,7 +308,7 @@ export function showScreen(screenId) {
     topAvatarBox.style.cursor = 'pointer';
     topAvatarBox.title = 'Kleiderschrank & Charakter öffnen';
     topAvatarBox.onclick = () => {
-      if (currentActiveScreen !== 'screen-login') showScreen('screen-character');
+      if (currentActiveScreen !== 'screen-login') triggerGlobalInventory();
     };
   }
 
@@ -328,6 +351,34 @@ export function showScreen(screenId) {
   } else {
     stopWardrobePreview();
   }
+  if (screenId === 'screen-academy-hub') {
+    setSceneBackground('start');
+    startAcademyHub(null, {
+      onOpenInventory: () => triggerGlobalInventory(),
+      onEnterOverworld: () => showScreen('screen-worlds'),
+      onOpenWardrobe: () => showScreen('screen-character'),
+      onOpenAcademyChest: () => openAcademyChestModal(openModal, () => { pauseAcademyHub(false); updateUI(); }),
+      onOpenCampaignModal: () => openGradeCampaignModal(false),
+      onOpenGalleryModal: (wId) => openModal(`🏅 Medaillen-Galerie (Welt ${wId})`, renderGalleryModal(wId)),
+      onOpenSettings: () => document.getElementById('btn-open-settings')?.click(),
+      openModal,
+      updateUI: () => { syncHubCompanionAndStats(); updateUI(); }
+    });
+  }
+  if (screenId === 'screen-overworld-map' && !skipOverworldAutoStart) {
+    startOverworldScreen({
+      mode: 'main',
+      worldId: playerState.activeWorldId || 1,
+      callbacks: {
+        onOpenInventory: () => triggerGlobalInventory(),
+        onBackToAcademy: () => showScreen('screen-academy-hub'),
+        onLaunchSublevel: (wId, sub) => launchSublevel(wId, sub),
+        onOpenGallery: (wId) => openModal(`🏅 Medaillen-Galerie (Welt ${wId})`, renderGalleryModal(wId)),
+        setSceneBackground,
+        updateUI
+      }
+    });
+  }
 }
 
 function getCurrentAvatarIcon() {
@@ -364,7 +415,7 @@ export function openGradeCampaignModal(isInitialLogin = false) {
         </div>
         <div class="font-extrabold text-base text-white">${title}</div>
         <div class="text-xs text-slate-300 leading-snug">${topics}</div>
-        <<div class="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+        <div class="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
        <span class="text-amber-300">⭐ ${summary.stars} / 100 (${summary.pct}%)</span>
        <span class="inline-flex items-center gap-2">
          <span class="text-emerald-300">${spriteImg('icon_gem_1', '🟢', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[1] ?? 0}</span>
@@ -408,8 +459,20 @@ export function openGradeCampaignModal(isInitialLogin = false) {
       const chosen = Number(btn.dataset.pickGrade);
       switchGradeCampaign(chosen);
       closeModal();
-      showScreen(isTeacherMode ? 'screen-worlds' : 'screen-hub');
+      showScreen('screen-hub');
       updateUI();
+
+      // V2: Neue Schüler erleben beim allerersten Start automatisch Prolog + Bibliotheks-Szene + Level 0!
+      if (!playerState.tutorialDone && !isTeacherMode) {
+        pauseAcademyHub(true);
+        startStoryAndTutorialFlow({
+          isReplay: false,
+          onComplete: () => {
+            pauseAcademyHub(false);
+            updateUI();
+          }
+        });
+      }
     };
   });
 }
@@ -454,7 +517,7 @@ function ensureGradeSwitchButtons() {
 }
 
 export function updateUI() {
-  ensureGradeSwitchButtons();
+  const showTeacherPill = isTeacherMode && currentActiveScreen !== 'screen-login' && currentActiveScreen !== 'screen-teacher';
   document.getElementById('btn-teacher-tools')?.classList.toggle('hidden', !isTeacherMode);
   document.getElementById('btn-back-to-cockpit')?.classList.toggle('hidden', !isTeacherMode);
 
@@ -480,30 +543,18 @@ export function updateUI() {
   }
   const rubyEl = document.getElementById('topbar-ruby-icon');
   if (rubyEl) rubyEl.innerHTML = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block');
-
-  // Globales Akademie-Diamanten-Abzeichen direkt neben dem Welt-Edelstein in der Top-Bar
-  let diamBtn = document.getElementById('btn-topbar-diamonds');
-  if (!diamBtn && rubiesSpan?.parentElement?.parentElement) {
-    diamBtn = document.createElement('button');
-    diamBtn.id = 'btn-topbar-diamonds';
-    diamBtn.type = 'button';
-    diamBtn.className = 'flex items-center gap-1 bg-slate-950/95 hover:bg-cyan-950/80 px-2.5 py-1.5 rounded-xl border border-cyan-400/50 shadow-inner shrink-0 transition';
-    diamBtn.title = 'Akademie-Diamanten – Tippen für die Große Akademie-Truhe!';
-    diamBtn.onclick = () => {
-      if (!isDungeonRunning()) openAcademyChestModal(openModal, updateUI);
-    };
-    rubiesSpan.parentElement.insertAdjacentElement('afterend', diamBtn);
-  }
-  if (diamBtn) {
-    diamBtn.innerHTML = `${spriteImg('icon_diamond', '💎', 'w-4 h-4 inline-block')}<span class="font-extrabold text-cyan-300 text-xs sm:text-sm tabular-nums">${getDiamonds()}</span>`;
-  }
-
   document.getElementById('hub-avatar').innerHTML = spriteImg(`portrait_${outfitId}`, fallbackIcon, 'w-16 h-16');
   document.getElementById('hub-rank-badge').textContent = rankTitle;
   document.getElementById('hub-welcome').textContent = `Hallo, ${playerState.username}!`;
   document.getElementById('hub-total-progress').textContent = `${totalProg}%`;
 
   renderWorlds();
+  // Blendet einen evtl. von music.js schwebend ins body gehängten "🎵 Musik"-Button auf dem Spielfeld aus
+  Array.from(document.querySelectorAll('body > button, body > div > button')).forEach(btn => {
+    if (btn.id !== 'btn-inv-music-toggle' && /musik/i.test(btn.textContent || '')) {
+      btn.style.display = 'none';
+    }
+  });
 }
 
 function renderOutfits() {
@@ -754,111 +805,24 @@ function renderWorlds() {
   });
 }
 
-function openWorldDetail(worldId) {
-  setSceneBackground(worldId);
+function openWorldDetail(worldId, focusSubId = null) {
   playerState.activeWorldId = worldId;
   saveState();
-  const world = WORLDS.find(w => w.id === worldId);
-  const wData = playerState.worldsData[worldId];
-  const st = WORLD_CARD_STYLES[worldId] || WORLD_CARD_STYLES[1];
-
-  document.getElementById('level-detail-title').textContent = `${st.icon} ${world.title} • ${st.biomeLabel.replace(/^[^\s]+\s/, '')}`;
-  document.getElementById('level-detail-stars').textContent = `⭐ ${getWorldStarsCount(worldId)} / 25`;
-  document.getElementById('level-detail-progress').textContent = `${getWorldProgress(worldId)}%`;
-
-  const list = document.getElementById('sublevels-list');
-  list.innerHTML = '';
-
-  const bossImgHtml = spriteImg(`enemy_${st.bossKey}`, '👑', 'w-10 h-10 shrink-0');
-  const SUB_BOSS_KEYS = ['phantom', 'subboss_golem', 'subboss_gargoyle', 'subboss_archon'];
-
-  // Dynamische Gesamtfragenzahl der Welt (100) + Schwierigkeits-Stufenbezeichnungen
-  const totalWorldQuestions = WORLD_CONTENT[worldId]?.questions?.length || 100;
-  const TIER_LABELS = [
-    'Einstieg & Grundlagen',
-    'Alltag & Phänomene',
-    'Vertiefung & Anwendung',
-    'Rechnen & Kombination',
-    'Meister-Transfer'
-  ];
-
-  world.sublevels.forEach((sub, idx) => {
-    const missionDefs = getMissionDefsForSublevel(sub.id);
-    const missionBadgesHtml = missionDefs.map(m =>
-      `<span title="Stern-Ziel: ${m.preview}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-950/80 border border-amber-400/30 text-amber-200/90">🎯 ${m.short}</span>`
-    ).join('');
-    const earnedStars = wData.stars[sub.id] || 0;
-    const starDisplay = '⭐'.repeat(earnedStars) + '☆'.repeat(5 - earnedStars);
-    const access = isSublevelUnlocked(worldId, sub);
-
-    // Exakt dieselbe Stufen-Formel wie in buildSublevelQuestionDeck (20 -> 40 -> 60 -> 80 -> 100)
-    const stepNum = sub.isBoss ? 5 : Math.min(5, idx + 1);
-    const unlockedQuestions = Math.min(totalWorldQuestions, Math.round((totalWorldQuestions / 5) * stepNum));
-    const tierLabel = TIER_LABELS[stepNum - 1] || TIER_LABELS[4];
-
-    const subBossKey = SUB_BOSS_KEYS[idx % SUB_BOSS_KEYS.length];
-    const subBossCanvas = CutSprites.worldMobIcon?.[worldId]?.[subBossKey] || CutSprites.mob_phantom;
-    const subBossImgHtml = subBossCanvas
-      ? `<img src="${subBossCanvas.toDataURL()}" class="w-9 h-9 object-contain shrink-0" style="image-rendering:pixelated;" alt="" />`
-      : '👻';
-
-    const row = document.createElement('div');
-    row.className = `p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 backdrop-blur-sm ${
-      sub.isBoss
-        ? 'bg-rose-950/55 border-rose-500/60 shadow-[0_0_20px_rgba(244,63,94,0.15)]'
-        : st.subRowClass
-    } ${!access.unlocked ? 'opacity-65' : ''}`;
-
-    row.innerHTML = `
-      <div class="flex flex-wrap items-center gap-2 mb-2 sm:mb-0 text-xs">
-        ${missionBadgesHtml}
-      </div>
-      <div class="flex items-center gap-3.5">
-        <div class="w-12 h-12 rounded-xl bg-slate-950/75 border border-white/10 flex items-center justify-center shrink-0">
-          ${!access.unlocked ? '<span class="text-xl">🔒</span>' : (sub.isBoss ? bossImgHtml : subBossImgHtml)}
-        </div>
-        <div>
-          <div class="font-bold flex flex-wrap items-center gap-2 ${sub.isBoss ? 'text-rose-300' : 'text-white'}">
-            <span>${sub.name}</span>
-            ${sub.isBoss
-              ? '<span class="text-[10px] uppercase px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/40 text-rose-200">30s Boss-Dungeon</span>'
-              : `<span class="text-[10px] uppercase px-2 py-0.5 rounded border ${st.badgeClass}">45s Wächter</span>`}
-          </div>
-          <div class="text-xs text-slate-300/80 mt-0.5">
-            ${sub.isBoss
-              ? `Gewölbe: ${sub.rooms} Kammern • Schlüssel-Rätsel & 3-Phasen-Champion`
-              : `Gebiet: ${sub.rooms} Orte • ${sub.chests} Artefakt-Truhen • ${sub.enemies} Gegner`}
-          </div>
-          <div class="mt-1.5 flex flex-wrap items-center gap-2">
-            <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md border ${
-              sub.isBoss
-                ? 'bg-rose-950/80 border-rose-400/40 text-amber-200'
-                : 'bg-slate-950/70 border-slate-600/70 text-sky-200'
-            }">
-              📚 Pool: ${unlockedQuestions} / ${totalWorldQuestions} Fragen • ${tierLabel}
-            </span>
-          </div>
-          <div class="text-sm tracking-widest mt-1.5">
-            ${starDisplay} <span class="text-xs text-slate-400 tracking-normal">(${earnedStars}/5 Sterne)</span>
-          </div>
-          ${access.reason ? `<div class="text-xs text-amber-300 font-semibold mt-1">${access.reason}</div>` : ''}
-        </div>
-      </div>
-      <button class="px-5 py-2.5 rounded-xl font-bold text-sm transition shrink-0 ${
-        access.unlocked
-          ? (sub.isBoss ? 'bg-rose-600 hover:bg-rose-500 text-white shadow' : `${st.playBtnClass} shadow`)
-          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-      }">
-        ${access.unlocked ? (sub.isBoss ? '🏰 Boss-Kampf' : '⚔️ Spielen') : 'Gesperrt'}
-      </button>
-    `;
-    row.querySelector('button').onclick = () => {
-      if (access.unlocked) launchSublevel(worldId, sub);
-    };
-    list.appendChild(row);
+  showScreen('screen-overworld-map', { skipOverworldAutoStart: true });
+  setSceneBackground(worldId);
+  startOverworldScreen({
+    mode: 'world',
+    worldId,
+    focusSubId,
+    callbacks: {
+      onOpenInventory: () => triggerGlobalInventory(),
+      onBackToAcademy: () => showScreen('screen-academy-hub'),
+      onLaunchSublevel: (wId, sub) => launchSublevel(wId, sub),
+      onOpenGallery: (wId) => openModal(`🏅 Medaillen-Galerie (Welt ${wId})`, renderGalleryModal(wId)),
+      setSceneBackground,
+      updateUI
+    }
   });
-
-  showScreen('screen-level-detail');
 }
 
 function launchSublevel(worldId, subConfig) {
@@ -884,6 +848,40 @@ function launchSublevel(worldId, subConfig) {
       if (bonusDiamonds > 0) awardDiamonds(bonusDiamonds);
       const totalRunDiamonds = bonusDiamonds + (result.diamondsEarned || 0);
 
+      const alreadyLootedInRoom = Boolean(result.chestAlreadyOpenedInRoom);
+      const newlyWonBook = alreadyLootedInRoom
+        ? Boolean(result.preCollectedBook)
+        : (subConfig.isBoss ? collectSacredBook(worldId) : false);
+      const bookMeta = SACRED_BOOKS[worldId];
+
+      const lootRoll = alreadyLootedInRoom
+        ? result.preRolledLoot
+        : rollBossChestLoot(worldId, subConfig.index ?? 0, playerState.ownedGear);
+      let lootSummaryHtml = '';
+      if (lootRoll) {
+        if (!alreadyLootedInRoom) {
+          if (!lootRoll.isDuplicate) unlockGear(lootRoll.item.id, true);
+          else addWorldGems(worldId, lootRoll.duplicateGems);
+        }
+        lootSummaryHtml = lootRoll.isDuplicate
+          ? `<div class="bg-slate-900/90 border border-amber-500/40 p-2.5 rounded-xl text-xs text-amber-200">
+               🎁 Boss-Truhe: <b>${gearIconHtml(lootRoll.item, 'w-5 h-5 inline-block -mt-0.5 mr-1')}${lootRoll.item.name}</b> (bereits im Besitz → <b>+${lootRoll.duplicateGems} ${gIcon}</b> Bonus!)
+             </div>`
+          : `<div class="bg-emerald-950/75 border border-emerald-400 p-2.5 rounded-xl text-xs text-emerald-100 flex items-center justify-between gap-2">
+               <span>🎁 <b>NEUE BEUTE:</b> ${gearIconHtml(lootRoll.item, 'w-5 h-5 inline-block -mt-0.5 mx-1')}<b>${lootRoll.item.name}</b> (${lootRoll.item.desc})</span>
+               <button id="btn-equip-boss-loot" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] shrink-0">Anlegen</button>
+             </div>`;
+      }
+
+      if (newlyWonBook) {
+        lootSummaryHtml = `
+          <div class="bg-amber-950/80 border-2 border-amber-400 p-3 rounded-xl text-xs text-amber-100 font-bold shadow-lg">
+            ${bookMeta.icon} <b>HEILIGES BUCH GEBORGEN: ${bookMeta.name}!</b><br/>
+            <span class="font-normal text-slate-200">Es liegt nun auf seinem Sockel in der großen Bibliothek!</span>
+          </div>
+        ` + lootSummaryHtml;
+      }
+
       if (subConfig.index === 0) newTrophies.push(...unlockTrophy(worldId, 'sub1'));
       if (subConfig.isBoss)      newTrophies.push(...unlockTrophy(worldId, 'boss'));
       if (result.wrongAnswers === 0)    newTrophies.push(...unlockTrophy(worldId, 'no_wrong'));
@@ -893,38 +891,89 @@ function launchSublevel(worldId, subConfig) {
 
       saveState();
 
-      const trophiesBanner = newTrophies.length
-        ? `<div class="bg-purple-950/70 border border-purple-400/60 p-3 rounded-xl space-y-1.5">
-             <div class="text-xs font-extrabold uppercase text-amber-300">🏅 Neue Trophäe(n) freigeschaltet!</div>
-             ${newTrophies.map(t => `
-               <div class="flex items-center gap-2 text-xs text-white font-bold">
-                 ${spriteImg(t.sprite, t.icon, 'w-6 h-6')}
-                 <span>${t.name}</span>
-               </div>`).join('')}
+      const showVictorySummaryModal = () => {
+        const trophiesBanner = newTrophies.length
+          ? `<div class="bg-purple-950/70 border border-purple-400/60 p-3 rounded-xl space-y-1.5">
+               <div class="text-xs font-extrabold uppercase text-amber-300">🏅 Neue Trophäe(n) freigeschaltet!</div>
+               ${newTrophies.map(t => `
+                 <div class="flex items-center gap-2 text-xs text-white font-bold">
+                   ${spriteImg(t.sprite, t.icon, 'w-6 h-6')}
+                   <span>${t.name}</span>
+                 </div>`).join('')}
+             </div>`
+          : '';
+
+        const criteriaHtml = result.criteria.map(c =>
+          `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-700/60">
+             <span>${c.label}</span>
+             <span class="font-bold ${c.met ? 'text-emerald-400' : 'text-rose-400'}">${c.met ? '⭐ Erfüllt' : '✕ Nicht erfüllt'}</span>
            </div>`
-        : '';
+        ).join('');
 
-      const criteriaHtml = result.criteria.map(c =>
-        `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-700/60">
-           <span>${c.label}</span>
-           <span class="font-bold ${c.met ? 'text-emerald-400' : 'text-rose-400'}">${c.met ? '⭐ Erfüllt' : '✕ Nicht erfüllt'}</span>
-         </div>`
-      ).join('');
+        openModal(
+          `🏆 ${subConfig.name} geschafft!`,
+          `<div class="text-center py-1">
+             <div class="text-3xl tracking-widest mb-1">${'⭐'.repeat(result.stars)}${'☆'.repeat(5 - result.stars)}</div>
+             <div class="font-extrabold text-amber-300">${result.stars} von 5 Sternen erreicht!</div>
+             <div class="text-xs ${gemMeta.textClass} mt-1">Gesammelte ${gemMeta.name}: <b>+${result.rubiesEarned} ${gIcon}</b></div>
+             ${totalRunDiamonds > 0 ? `<div class="text-xs text-cyan-300 font-extrabold mt-0.5">Neu verdiente Akademie-Diamanten: <b>+${totalRunDiamonds} ${dIcon}</b></div>` : ''}
+           </div>
+           ${lootSummaryHtml}
+           ${trophiesBanner}
+           <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-700">${criteriaHtml}</div>
+           <button id="btn-after-dungeon" class="w-full bg-emerald-600 hover:bg-emerald-500 font-extrabold py-2.5 rounded-xl mt-2 text-white">
+             🗺️ Zurück auf die Weltroute
+           </button>`
+        );
 
-      openModal(
-        `🏆 ${subConfig.name} geschafft!`,
-        `<div class="text-center py-1">
-           <div class="text-3xl tracking-widest mb-1">${'⭐'.repeat(result.stars)}${'☆'.repeat(5 - result.stars)}</div>
-           <div class="font-extrabold text-amber-300">${result.stars} von 5 Sternen erreicht!</div>
-           <div class="text-xs ${gemMeta.textClass} mt-1">Gesammelte ${gemMeta.name}: <b>+${result.rubiesEarned} ${gIcon}</b></div>
-           ${totalRunDiamonds > 0 ? `<div class="text-xs text-cyan-300 font-extrabold mt-0.5">Neu verdiente Akademie-Diamanten: <b>+${totalRunDiamonds} ${dIcon}</b></div>` : ''}
-         </div>
-         ${trophiesBanner}
-         <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-700">${criteriaHtml}</div>
-         <button id="btn-after-dungeon" class="w-full bg-indigo-600 hover:bg-indigo-500 font-bold py-2.5 rounded-xl mt-2">
-           Zurück zur Level-Übersicht
-         </button>`
-      );
+        const eqLootBtn = document.getElementById('btn-equip-boss-loot');
+        if (eqLootBtn && lootRoll) {
+          eqLootBtn.onclick = () => {
+            equipGearItem(lootRoll.item.id);
+            eqLootBtn.textContent = '✓ Angelegt!';
+            eqLootBtn.disabled = true;
+            updateUI();
+          };
+        }
+
+        document.getElementById('btn-after-dungeon').onclick = () => {
+          closeModal();
+          openWorldDetail(worldId, subConfig.id);
+        };
+      };
+
+      // Zuerst die 3D-Boss-Beutetruhe (und ggf. das Heilige Buch!) feierlich öffnen, danach das Sterne-Ergebnis zeigen!
+      if (alreadyLootedInRoom) {
+        showVictorySummaryModal();
+      } else if (newlyWonBook) {
+        playChestOpeningAnimation({
+          tier: 'academy',
+          badge: `📚 HEILIGES BUCH ${worldId} GEBORGEN!`,
+          itemHtml: spriteImg(bookMeta.spriteKey, bookMeta.icon, 'w-16 h-16'),
+          title: bookMeta.name,
+          subtitle: lootRoll && !lootRoll.isDuplicate
+            ? `Plus Boss-Beute: ${lootRoll.item.name}!`
+            : 'Das Buch kehrt auf seinen Sockel in der großen Bibliothek zurück!',
+          isJackpot: true,
+          soundFX: SoundFX,
+          onComplete: showVictorySummaryModal
+        });
+      } else if (lootRoll) {
+        playChestOpeningAnimation({
+          tier: subConfig.isBoss || lootRoll.item.rarity === 'legendary' ? 'gold' : 'iron',
+          badge: lootRoll.isDuplicate ? '🎁 BOSS-SCHATZTRUHE' : `✨ NEUE ${lootRoll.item.slot === 'weapon' ? 'WAFFE' : 'RELIQUIE'}!`,
+          itemHtml: gearIconHtml(lootRoll.item, 'w-14 h-14'),
+          title: lootRoll.item.name,
+          subtitle: lootRoll.isDuplicate
+            ? `Bereits im Inventar → +${lootRoll.duplicateGems} ${gemMeta.name} erhalten!`
+            : lootRoll.item.desc,
+          isJackpot: lootRoll.item.rarity === 'legendary' || lootRoll.item.rarity === 'epic',
+          soundFX: SoundFX,
+          onComplete: showVictorySummaryModal
+        });
+      } else {
+        showVictorySummaryModal();
+      }
     } else {
       newTrophies.push(...unlockTrophy(worldId, 'defeated'));
 
@@ -948,14 +997,12 @@ function launchSublevel(worldId, subConfig) {
       );
     }
 
-    document.getElementById('btn-after-dungeon').onclick = () => {
-      closeModal();
-      openWorldDetail(worldId);
-    };
+    document.getElementById('btn-after-dungeon').onclick = () => { closeModal(); openWorldDetail(worldId, subConfig.id); };
   });
 }
 
 function openModal(title, htmlContent) {
+  pauseAcademyHub(true);
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = htmlContent;
   document.getElementById('modal-overlay').classList.remove('hidden');
@@ -963,7 +1010,41 @@ function openModal(title, htmlContent) {
 
 function closeModal() {
   document.getElementById('modal-overlay').classList.add('hidden');
+  pauseAcademyHub(false);
 }
+
+let inventoryJustClosedUntil = 0;
+
+function triggerGlobalInventory() {
+  if (Date.now() < inventoryJustClosedUntil) return;
+  if (document.getElementById('v2-inventory-overlay')) return;
+  if (currentActiveScreen === 'screen-login' || currentActiveScreen === 'screen-teacher') return;
+
+  const wasInDungeon = isDungeonRunning();
+  if (wasInDungeon) suspendDungeonForWardrobe();
+  pauseAcademyHub(true);
+
+  openInventoryModal({
+    getDungeonSnapshot: () => getDungeonInventorySnapshot(),
+    onGearChanged: () => {
+      syncHubCompanionAndStats();
+      updateUI();
+    },
+    onClose: () => {
+      inventoryJustClosedUntil = Date.now() + 250; // Verhindert sofortiges Wieder-Aufspringen!
+      pauseAcademyHub(false);
+      if (wasInDungeon) resumeDungeonFromWardrobe();
+      updateUI();
+    }
+  });
+}
+
+window.addEventListener('qa:open-inventory', () => triggerGlobalInventory());
+window.addEventListener('qa:open-settings', () => {
+  document.getElementById('btn-open-settings')?.click();
+  const modalEl = document.getElementById('modal-overlay');
+  if (modalEl) modalEl.style.zIndex = '105';
+});
 
 document.getElementById('btn-close-modal').onclick = closeModal;
 
@@ -973,8 +1054,60 @@ document.getElementById('btn-sound-toggle').onclick = (e) => {
 };
 
 document.getElementById('btn-abort-dungeon').onclick = () => {
-  stopDungeonRun();
-  openWorldDetail(playerState.activeWorldId);
+  if (!isDungeonRunning()) {
+    openWorldDetail(playerState.activeWorldId);
+    return;
+  }
+
+  // Spiel im Hintergrund sofort einfrieren, damit kein Gegner während der Abfrage trifft!
+  suspendDungeonForWardrobe();
+
+  const resumeIfStillInDungeon = () => {
+    closeModal();
+    if (isDungeonRunning()) resumeDungeonFromWardrobe();
+  };
+
+  openModal(
+    '⚠️ Unterlevel wirklich verlassen?',
+    `<div class="space-y-3 text-xs leading-relaxed">
+       <div class="bg-amber-950/70 border border-amber-500/50 text-amber-200 p-3 rounded-xl font-semibold">
+         Dein Fortschritt in diesem Unterlevel (geöffnete Tore, Räume, Level-Artefakte & Boss-Phasen) wird beim Verlassen <b>nicht gespeichert</b>!
+       </div>
+       <p class="text-slate-300">
+         💡 Bereits gesammelte Edelsteine, Diamanten und eingesteckte Rucksack-Tränke behältst du aber.
+       </p>
+       <div class="grid grid-cols-2 gap-2.5 pt-1">
+         <button id="btn-cancel-abort-dg" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow">
+           ▶ Weiterspielen
+         </button>
+         <button id="btn-confirm-abort-dg" type="button" class="py-2.5 px-3 rounded-xl bg-rose-900/80 hover:bg-rose-800 border border-rose-500/50 text-rose-200 font-bold text-xs">
+           🚪 Trotzdem verlassen
+         </button>
+       </div>
+     </div>`
+  );
+
+  // Falls der Spieler das Modal oben rechts über das "✕" schließt -> ebenfalls sauber weiterlaufen lassen!
+  const topCloseBtn = document.getElementById('btn-close-modal');
+  const defaultCloseHandler = closeModal;
+  if (topCloseBtn) {
+    topCloseBtn.onclick = () => {
+      topCloseBtn.onclick = defaultCloseHandler;
+      resumeIfStillInDungeon();
+    };
+  }
+
+  document.getElementById('btn-cancel-abort-dg').onclick = () => {
+    if (topCloseBtn) topCloseBtn.onclick = defaultCloseHandler;
+    resumeIfStillInDungeon();
+  };
+
+  document.getElementById('btn-confirm-abort-dg').onclick = () => {
+    if (topCloseBtn) topCloseBtn.onclick = defaultCloseHandler;
+    closeModal();
+    stopDungeonRun();
+    openWorldDetail(playerState.activeWorldId);
+  };
 };
 
 // --- LEHRER-TESTMODUS STARTEN & TOOLS-MENÜ ---
@@ -1149,6 +1282,10 @@ document.getElementById('btn-open-settings').onclick = () => {
     );
     document.getElementById('btn-logout-teacher-mode').onclick = () => {
       closeModal();
+      closeInventoryModal();
+      stopDungeonRun();
+      stopAcademyHub();
+      stopOverworldScreen();
       clearActiveStudent();
       showScreen('screen-teacher');
     };
@@ -1193,14 +1330,46 @@ document.getElementById('btn-open-settings').onclick = () => {
   };
 
   document.getElementById('btn-logout').onclick = () => {
-    clearActiveStudent();
-    window.history.replaceState({}, document.title, window.location.pathname);
     closeModal();
+    closeInventoryModal();
+    stopDungeonRun();
+    stopAcademyHub();
+    stopOverworldScreen();
+    clearActiveStudent();
+    const userInp = document.getElementById('login-user');
+    const passInp = document.getElementById('login-pass');
+    if (passInp) passInp.value = '';
+    window.history.replaceState({}, document.title, window.location.pathname);
     showScreen('screen-login');
   };
 };
 
-document.getElementById('btn-open-character').onclick = () => showScreen('screen-character');
+document.getElementById('btn-open-character').onclick = () => triggerGlobalInventory();
+document.getElementById('btn-open-v2-inventory')?.addEventListener('click', () => triggerGlobalInventory());
+document.getElementById('btn-dungeon-open-inv')?.addEventListener('click', () => triggerGlobalInventory());
+
+// Taste [I] öffnet überall das neue 4-Slot-Inventar inkl. Karte & 5-Sterne-Zielen
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyI' && !e.repeat && document.activeElement?.tagName !== 'INPUT') {
+    if (!document.getElementById('v2-inventory-overlay')) {
+      e.preventDefault();
+      triggerGlobalInventory();
+    }
+  }
+});
+
+// Ausklappbarer "📘 Skript"-Drawer im Level (0px Scroll-Höhe!)
+document.getElementById('btn-toggle-script-drawer')?.addEventListener('click', () => {
+  const dr = document.getElementById('dg-script-drawer');
+  if (!dr) return;
+  dr.classList.toggle('hidden');
+  if (!dr.classList.contains('hidden')) {
+    document.getElementById('script-unread-dot')?.classList.add('hidden');
+  }
+});
+document.getElementById('btn-close-script-drawer')?.addEventListener('click', () => {
+  document.getElementById('dg-script-drawer')?.classList.add('hidden');
+});
 document.getElementById('hub-avatar').onclick = () => showScreen('screen-character');
 document.getElementById('btn-hub-to-character').onclick = () => showScreen('screen-character');
 document.getElementById('btn-hub-to-worlds').onclick = () => showScreen('screen-worlds');
@@ -1256,3 +1425,10 @@ if (qrToken) {
 preloadAllAssets().then(() => updateUI());
 
 setSceneBackground('start');
+const verBadge = document.getElementById('start-version-badge');
+if (verBadge) verBadge.textContent = `v${GAME_VERSION}`;
+const verFoot = document.getElementById('start-version-footer');
+if (verFoot) verFoot.textContent = `Version ${GAME_VERSION}`;
+const copyEl = document.getElementById('start-copyright-line');
+if (copyEl) copyEl.textContent = GAME_COPYRIGHT;
+document.title = `QuestAcademy v${GAME_VERSION} – Physik Lern-RPG`;

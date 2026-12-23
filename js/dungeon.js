@@ -5,16 +5,26 @@ import {
   saveState,
   addPotion,
   consumePotion,
+  canCarryMorePotion,
+  getPotionCount,
+  getPotionLimit,
   awardRubies,
   getWorldGems,
+  addWorldGems,
   spendWorldGems,
   awardDiamonds,
-  getDiamonds
+  getDiamonds,
+  unlockGear,
+  collectSacredBook
 } from './state.js';
+import { getActiveHeroStats, getOwnedPetsList } from './state.js';
+import { drawPaperDollHero, drawHeroFootAura, drawProceduralLuminaPet } from './paperDoll.js';
 import { preloadAllAssets, CutSprites, spriteImg, getWorldGemMeta } from './sprites.js';
 import { playChestOpeningAnimation, preloadChestGifs } from './chestAnim.js';
 import { MusicEngine } from './music.js';
 import { evaluateSublevelMissions } from './missions.js';
+import { SACRED_BOOKS, rollBossChestLoot } from './itemsV2.js';
+import { gearIconHtml } from './sprites.js';
 
 /* ================= 1. RETRO WEB-AUDIO SOUND-ENGINE ================= */
 export const SoundFX = (() => {
@@ -229,7 +239,7 @@ function getEnemyIconCanvas(type, worldId = GS?.worldId || 1) {
 
 const TILE_SIZE = 32;
 const ROOM_TILES = 13;
-const INVULN_DURATION = 120;
+const INVULN_DURATION = 60;
 
 const DIRS = [
   { key: 'N', dx: 0, dy: -1, opp: 'S' },
@@ -556,10 +566,6 @@ function generateDungeonLayout(worldId, subConfig) {
       ? midRoomIds[Math.floor(midRoomIds.length / 2)]
       : 0;
     rooms[houseRoomId].hasHouse = true;
-
-    const tentCandidates = [0, ...midRoomIds].filter(id => id !== houseRoomId);
-    const tentRoomId = tentCandidates[0] ?? 0;
-    rooms[tentRoomId].hasTent = true;
   }
 
   rooms.forEach((r, idx) => {
@@ -771,7 +777,8 @@ function buildTilesForRoom(room, worldId, roomIdx, isFinal, isBossDungeon, doorT
       attackDuration: 38,
       attackDealtHit: false,
       attackCooldown: 35,
-      quizCooldown: 0, // NEU: 5-Sekunden-Cooldown (300 Ticks) nach Fehler oder Boss-Treffer!
+      quizCooldown: 0,
+      fireCooldown: 75, // Kontinuierlicher Schuss-Timer für alle Unterlevel- & Dungeon-Bosse!
       defeated: false
     };
   }
@@ -816,21 +823,13 @@ let tick = 0;
 
 function resolveEquippedPetForRun(worldId) {
   if (playerState.preferredPet === 'none') return null;
-
-  const ownedPets = [];
-  [1, 2, 3, 4].forEach(wid => {
-    if (playerState.worldsData?.[wid]?.pet && WORLD_CONTENT[wid]?.pet) {
-      ownedPets.push({ worldId: wid, ...WORLD_CONTENT[wid].pet });
-    }
-  });
+  const ownedPets = getOwnedPetsList();
   if (ownedPets.length === 0) return null;
-
   if (playerState.preferredPet && playerState.preferredPet !== 'auto') {
     const chosen = ownedPets.find(p => p.id === playerState.preferredPet);
     if (chosen) return chosen;
   }
-  // 'auto': Bevorzugt das Haustier der aktuellen Welt, sonst das erste freigeschaltete Tier
-  return ownedPets.find(p => p.worldId === worldId) || ownedPets[0];
+  return ownedPets.find(p => p.id === 'pet_lumina') || ownedPets.find(p => p.worldId === worldId) || ownedPets[0];
 }
 
 export async function startDungeonRun(worldId, subConfig, onFinish) {
@@ -849,16 +848,16 @@ export async function startDungeonRun(worldId, subConfig, onFinish) {
   const activePetObj = resolveEquippedPetForRun(worldId);
   const activePetId  = activePetObj?.id || null;
 
-  // Individuelle Start-Effekte der 4 Haustiere:
-  // - Farn-Kitz (pet_salamander): +1 Maximalherz
-  // - Perlen-Otter (pet_phoenix): 1x Start-Schutzschild
-  // - Astral-Rochen (pet_owl):    +1 Maximal-Mana
-  // - Kupfer-Waschbär (pet_griffin): +15s Boss-Zeit & +1 Rubin pro richtiger Antwort
-  const startMaxHearts = (hasHeartArmor ? 4 : 3) + (activePetId === 'pet_salamander' ? 1 : 0);
-  const startMaxMana   = 3 + (activePetId === 'pet_owl' ? 1 : 0);
-  const startShields   = activePetId === 'pet_phoenix' ? 1 : 0;
+  const heroStats = getActiveHeroStats();
+  const luminaH = activePetId === 'pet_lumina' ? 1 : 0;
+  const luminaM = activePetId === 'pet_lumina' ? 1 : 0;
+  const startMaxHearts = 3 + (heroStats.maxHearts || (hasHeartArmor ? 1 : 0)) + (activePetId === 'pet_salamander' ? 1 : 0) + luminaH;
+  const startMaxMana   = 3 + (heroStats.maxMana || 0) + (activePetId === 'pet_owl' ? 1 : 0) + luminaM;
+  const startShields   = (heroStats.startShield || 0) + (activePetId === 'pet_phoenix' ? 1 : 0);
+  const startSpeed     = 2.35 * (1 + Math.min(0.45, (heroStats.speedPct || 0) / 100));
 
   GS = {
+    victoryChest: null,
     active: true,
     worldId,
     isBossDungeon: layout.isBossDungeon,
@@ -891,6 +890,7 @@ export async function startDungeonRun(worldId, subConfig, onFinish) {
     inventory: new Set(),
     equippedWeaponId: null,
     projectiles: [],
+    enemyProjectiles: [],
     floatingRewards: [],
     pendingRubyPopup: null,
     questionDeck: buildSublevelQuestionDeck(worldContent.questions, subConfig),
@@ -909,6 +909,10 @@ export async function startDungeonRun(worldId, subConfig, onFinish) {
     answeredQuestionsCount: 0,
     rubiesEarnedInRun: 0,
     diamondsEarnedInRun: 0,
+    // Direkt in GS = { ... } ergänzen:
+    heroStats,
+    streakGuardsLeft: heroStats.streakGuard || 0,
+    streak: heroStats.startStreak || 0,
     paused: false,
     actionLocked: false,
     ending: false,
@@ -917,7 +921,8 @@ export async function startDungeonRun(worldId, subConfig, onFinish) {
       knockVx: 0, knockVy: 0,
       invulnTimer: 45,
       facing: 'right', isMoving: false, movingVerticalOnly: false,
-      speed: 2.35, animPos: 0, attackTimer: 0, gateCooldown: 0, stepCd: 0
+      speed: startSpeed, animPos: 0, attackTimer: 0, gateCooldown: 0, stepCd: 0,
+      streak: heroStats.startStreak || 0
     },
     petCompanion: activePetObj ? {
       id: activePetObj.id,
@@ -1038,6 +1043,10 @@ function clearDungeonLog() {
 }
 
 function showToast(text, icon = '💬') {
+  const drawer = document.getElementById('dg-script-drawer');
+  if (drawer && drawer.classList.contains('hidden')) {
+    document.getElementById('script-unread-dot')?.classList.remove('hidden');
+  }
   const logEl = document.getElementById('dg-message-log');
   if (!logEl) return;
 
@@ -1160,7 +1169,7 @@ function damagePlayer(reasonMsg, options = { ignoreInvuln: false, knockFromX: nu
   const p = GS.player;
   if (!options.ignoreInvuln && p.invulnTimer > 0) return;
 
-  p.invulnTimer = INVULN_DURATION;
+  p.invulnTimer = Math.round(INVULN_DURATION * (1 + (GS.heroStats?.invulnBonusPct || 0) / 100));
 
   if (options.knockFromX !== null && options.knockFromY !== null) {
     const dx = p.x - options.knockFromX;
@@ -1237,22 +1246,24 @@ function openMarketStallModal(stallKind) {
       );
       itemsHtml = standardMarketPotions.map(p => {
         const fieldPrice = Math.ceil(p.price * 1.25);
-        const owned = wData.potions[p.id] || 0;
-        const canAfford = curGems >= fieldPrice;
+        const owned = getPotionCount(p.id);
+        const cap = getPotionLimit(p.id);
+        const isFull = owned >= cap;
+        const canAfford = !isFull && curGems >= fieldPrice;
         const sprKey = POTION_SPRITE_MAP[p.id];
         return `
           <div class="bg-slate-900/90 border border-emerald-500/30 p-3 pr-4 rounded-xl flex items-center justify-between gap-3">
             <div class="flex items-center gap-3">
               ${spriteImg(sprKey, p.icon, 'w-8 h-8 shrink-0')}
               <div>
-                <div class="font-bold text-sm text-white">${p.name} <span class="text-xs text-slate-400">(Rucksack: ${owned}x)</span></div>
+                <div class="font-bold text-sm text-white">${p.name} <span class="text-xs ${isFull ? 'text-amber-300' : 'text-slate-400'}">(Tasche: ${owned}/${cap})</span></div>
                 <div class="text-xs text-slate-400">${p.effect}</div>
               </div>
             </div>
-            <button data-stall-potion="${p.id}" data-price="${fieldPrice}" class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
-              canAfford ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            <button data-stall-potion="${p.id}" data-price="${fieldPrice}" ${canAfford ? '' : 'disabled'} class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
+              isFull ? 'bg-slate-800 text-amber-300/80 cursor-not-allowed' : (canAfford ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed')
             }">
-              ${gemIcon}<span>${fieldPrice}</span>
+              ${isFull ? 'Voll' : `${gemIcon}<span>${fieldPrice}</span>`}
             </button>
           </div>`;
       }).join('');
@@ -1265,22 +1276,24 @@ function openMarketStallModal(stallKind) {
 
       const rareCardsHtml = rareMarketPotions.map(p => {
         const fieldPrice = Math.ceil(p.price * 1.25);
-        const owned = wData.potions[p.id] || 0;
-        const canAfford = curGems >= fieldPrice;
+        const owned = getPotionCount(p.id);
+        const cap = getPotionLimit(p.id);
+        const isFull = owned >= cap;
+        const canAfford = !isFull && curGems >= fieldPrice;
         const sprKey = POTION_SPRITE_MAP[p.id];
         return `
           <div class="bg-slate-900/90 border border-amber-500/40 p-3 pr-4 rounded-xl flex items-center justify-between gap-3">
             <div class="flex items-center gap-3">
               ${spriteImg(sprKey, p.icon, 'w-8 h-8 shrink-0')}
               <div>
-                <div class="font-bold text-sm text-amber-200">${p.name} <span class="text-xs text-slate-400">(Rucksack: ${owned}x)</span></div>
+                <div class="font-bold text-sm text-amber-200">${p.name} <span class="text-xs ${isFull ? 'text-amber-300' : 'text-slate-400'}">(Tasche: ${owned}/${cap})</span></div>
                 <div class="text-xs text-slate-300">${p.effect}</div>
               </div>
             </div>
-            <button data-stall-potion="${p.id}" data-price="${fieldPrice}" class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
-              canAfford ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            <button data-stall-potion="${p.id}" data-price="${fieldPrice}" ${canAfford ? '' : 'disabled'} class="min-w-[78px] px-3 py-1.5 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
+              isFull ? 'bg-slate-800 text-amber-300/80 cursor-not-allowed' : (canAfford ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed')
             }">
-              ${gemIcon}<span>${fieldPrice}</span>
+              ${isFull ? 'Voll' : `${gemIcon}<span>${fieldPrice}</span>`}
             </button>
           </div>`;
       }).join('');
@@ -1360,8 +1373,8 @@ function openMarketStallModal(stallKind) {
       btn.onclick = () => {
         const pid = btn.dataset.stallPotion;
         const cost = Number(btn.dataset.price);
-        if (!spendWorldGems(GS.worldId, cost)) return;
-        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
+        if (!canCarryMorePotion(pid, 1) || !spendWorldGems(GS.worldId, cost)) return;
+        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost;
         const pDef = POTION_CATALOG.find(x => x.id === pid);
         addPotion(GS.worldId, pid, 1);
         SoundFX.pickup();
@@ -1374,7 +1387,6 @@ function openMarketStallModal(stallKind) {
     if (restBtn) {
       restBtn.onclick = () => {
         if ((GS.hearts >= GS.maxHearts && GS.mana >= GS.maxMana) || !spendWorldGems(GS.worldId, 8)) return;
-        GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
         GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + 8;
         GS.hearts = Math.min(GS.maxHearts, GS.hearts + 1);
         GS.mana = Math.min(GS.maxMana, GS.mana + 1);
@@ -1418,7 +1430,7 @@ function openCartographerModal(room) {
   MusicEngine.setDucked(true);
   SoundFX.interact();
 
-  const price = room.mapNpc?.price || 12;
+  const price = 5; // V2: Fester günstiger Kartenpreis von 5 Welt-Edelsteinen
   const gemMeta = getWorldGemMeta(GS.worldId);
   const curGems = getWorldGems(GS.worldId);
   const gemIcon = spriteImg(gemMeta.key, gemMeta.emoji, 'w-4 h-4 inline-block');
@@ -1434,7 +1446,7 @@ function openCartographerModal(room) {
         <div class="flex items-center gap-3">
           ${spriteImg('npc_cartographer', '🧭', 'w-12 h-12 shrink-0')}
           <div>
-            <h3 class="font-extrabold text-base text-amber-300">Kartograph Aurelius</h3>
+            <h3 class="font-extrabold text-base text-amber-300">Kartographin Aurelia</h3>
             <p class="text-xs text-slate-400">„Ich kenne jeden Winkel dieses Gebiets!“</p>
           </div>
         </div>
@@ -1445,7 +1457,7 @@ function openCartographerModal(room) {
 
       ${GS.hasMap ? `
         <div class="bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 p-3 rounded-xl text-xs font-bold">
-          🗺️ Du besitzt die vollständige Gebietskarte für dieses Level bereits!
+          🗺️ Du besitzt die vollständige Gebietskarte für dieses Level bereits! (Im Inventar sichtbar)
         </div>
       ` : `
         <div class="space-y-2.5">
@@ -1454,10 +1466,10 @@ function openCartographerModal(room) {
               ${spriteImg('icon_map', '🗺️', 'w-8 h-8 shrink-0')}
               <div>
                 <div class="font-bold text-sm text-amber-200">Gebietskarte direkt kaufen</div>
-                <div class="text-xs text-slate-400">Deckt sofort alle Räume, Truhen, das Zelt & den Wächter auf – ohne Quiz-Risiko!</div>
+                <div class="text-xs text-slate-400">Deckt sofort alle Räume, Truhen & den Wächter auf deiner Karte im Inventar auf – ohne Quiz-Risiko!</div>
               </div>
             </div>
-            <button id="btn-buy-map" ${canBuy ? '' : 'disabled'} class="min-w-[78px] px-3 py-2 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
+            <button id="btn-buy-map" type="button" ${canBuy ? '' : 'disabled'} class="min-w-[78px] px-3 py-2 rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 transition ${
               canBuy ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }">
               ${gemIcon}<span>${price}</span>
@@ -1467,7 +1479,7 @@ function openCartographerModal(room) {
         </div>
       `}
 
-      <button id="btn-close-carto" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-sm text-white transition">
+      <button id="btn-close-carto" type="button" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-sm text-white transition">
         Weiterziehen
       </button>
     </div>
@@ -1477,6 +1489,7 @@ function openCartographerModal(room) {
 
   overlay.querySelector('#btn-close-carto').onclick = () => {
     closeMarketOverlay();
+    MusicEngine.setDucked(false);
     if (GS) GS.paused = false;
     updateDungeonHUD();
   };
@@ -1485,13 +1498,14 @@ function openCartographerModal(room) {
   if (buyBtn) {
     buyBtn.onclick = () => {
       if (GS.hasMap || !spendWorldGems(GS.worldId, price)) return;
-      GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + cost; // (bzw. + 8 bei der Rast und + price beim Kartographen)
+      GS.gemsSpentInRun = (GS.gemsSpentInRun || 0) + price;
       GS.hasMap = true;
       if (room.mapChest) room.mapChest.opened = true;
       SoundFX.secret();
       closeMarketOverlay();
+      MusicEngine.setDucked(false);
       GS.paused = false;
-      showToast('🗺️ Gebietskarte gekauft! Deine Minimap zeigt jetzt das gesamte Gebiet!', '🗺️');
+      showToast('🗺️ Gebietskarte gekauft! Öffne dein Inventar, um das gesamte Gebiet zu sehen!', '🗺️');
       updateDungeonHUD();
     };
   }
@@ -1643,8 +1657,9 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
 
   if (timeLimitSec > 0 && timerBox) {
     timerBox.classList.remove('hidden');
-    const coonBonusSec = GS.activePetId === 'pet_griffin' ? 15 : 0;
-    const baseTimeSec = (GS.isBossDungeon ? 30 : 45) + coonBonusSec;
+    const petTimeSec = (GS.activePetId === 'pet_griffin' ? 15 : 0) + (GS.activePetId === 'pet_lumina' ? 10 : 0);
+    const gearAndWeeklyPetSec = GS.heroStats?.bossTimeSec || 0;
+    const baseTimeSec = (GS.isBossDungeon ? 30 : 45) + petTimeSec + gearAndWeeklyPetSec;
     let remainingMs = timeLimitSec * 1000;
     let totalMs = remainingMs;
 
@@ -1833,6 +1848,8 @@ function answerQuiz(idx, timedOut = false) {
     let streakGain = GS.streak >= 2 ? Math.min(8, GS.streak * 2) : 2;
     if (GS.hasStreakRing && GS.streak >= 2) streakGain += 2;
     if (GS.activePetId === 'pet_griffin') streakGain += 1;
+    streakGain += (GS.heroStats?.flatGemBonus || 0);
+    if (GS.streak >= 2) streakGain += (GS.heroStats?.streakGemBonus || 0);
     const res = awardRubies(streakGain, GS.worldId);
     const gemMeta = getWorldGemMeta(GS.worldId);
     GS.rubiesEarnedInRun += res.finalAmount;
@@ -1856,7 +1873,12 @@ function answerQuiz(idx, timedOut = false) {
     if (idx >= 0 && btns[idx]) btns[idx].classList.add('wrong');
     activeQuiz.wasCorrect = false;
     GS.wrongAnswers += 1;
-    GS.streak = 0;
+    if (GS.streakGuardsLeft > 0 && GS.streak > 0) {
+      GS.streakGuardsLeft -= 1;
+      showToast(`🐾 Serien-Schutz hat deine ${GS.streak}× Antwortserie gerettet!`, '🛡️');
+    } else {
+      GS.streak = 0;
+    }
     fb.className = 'rounded-lg p-3.5 mb-4 border-2 bg-red-950/85 border-red-400 text-red-100 text-xs sm:text-sm';
     fbTitle.textContent = timedOut ? '⏰ ZEIT ABGELAUFEN! Der Boss schlägt zu!' : '❌ LEIDER FALSCH!';
   }
@@ -1894,6 +1916,13 @@ function isSolid(room, tx, ty) {
 }
 
 function canMove(room, px, py) {
+  if (!room.isInterior && room.id === GS.finalRoomId && GS.victoryChest) {
+    const vc = GS.victoryChest;
+    // Solide 30x26-Box um die Truhe (inkl. Questens Fuß-Ausdehnung -> kein Hineinlaufen von allen 4 Seiten!)
+    if (Math.abs(px - vc.x) < 23 && (py + 10) > (vc.y - 12) && (py + 1) < (vc.y + 14)) {
+      return false;
+    }
+  }
   const rx = 7.5;
   const footTop = py + 1;
   const footBottom = py + 10;
@@ -1914,6 +1943,7 @@ function enterInteriorBuilding(returnX, returnY, kind = 'house') {
   GS.activeInteriorKind = kind;
   MusicEngine.playTrack('interior');
   GS.projectiles = [];
+  GS.enemyProjectiles = [];
   p.x = 6 * 32 + 16;
   p.y = 8 * 32 + 20;
   p.gateCooldown = 25;
@@ -1938,6 +1968,7 @@ function exitInteriorBuilding() {
   GS.inInterior = false;
   MusicEngine.playWorldTheme(GS.worldId, GS.isBossDungeon);
   GS.projectiles = [];
+  GS.enemyProjectiles = [];
   if (GS.returnPos) {
     p.x = GS.returnPos.x;
     p.y = GS.returnPos.y;
@@ -1966,6 +1997,7 @@ function moveThroughGate(dirKey, targetRoomId) {
     targetEnemy.attackCooldown = Math.max(targetEnemy.attackCooldown || 0, 45);
   }
   GS.projectiles = [];
+  GS.enemyProjectiles = [];
   if (dirKey === 'N') { p.x = midPx; p.y = TILE_SIZE * (ROOM_TILES - 1.9); }
   if (dirKey === 'S') { p.x = midPx; p.y = TILE_SIZE * 1.9; }
   if (dirKey === 'W') { p.x = TILE_SIZE * (ROOM_TILES - 1.9); p.y = midPx; }
@@ -2193,7 +2225,9 @@ function triggerEnemyEncounter(room, en) {
   const currentTaskNum = (en.maxHp - en.hp) + 1;
   // In triggerEnemyEncounter:
   const coonBonusSec = GS.activePetId === 'pet_griffin' ? 15 : 0;
-  const baseBossSec = (GS.isBossDungeon ? 30 : 45) + coonBonusSec;
+  const petTimeSec = (GS.activePetId === 'pet_griffin' ? 15 : 0) + (GS.activePetId === 'pet_lumina' ? 10 : 0);
+  const gearAndWeeklyPetSec = GS.heroStats?.bossTimeSec || 0;
+  const baseBossSec = (GS.isBossDungeon ? 30 : 45) + petTimeSec + gearAndWeeklyPetSec;
   const bossTimeLimit = isMultiPhaseBoss ? (GS.hourglassActive ? baseBossSec * 2 : baseBossSec) : 0;
 
   openDungeonQuiz({
@@ -2210,12 +2244,12 @@ function triggerEnemyEncounter(room, en) {
     onSuccess: () => {
       en.hp = Math.max(0, (en.hp || 1) - 1);
       en.hitFlash = 24;
-      p.invulnTimer = Math.max(p.invulnTimer, 90);
+      p.invulnTimer = INVULN_DURATION; // 1 Sekunde Schutz nach dem Quiz
 
       if (en.hp > 0) {
-        // Mehrphasen-Boss hat noch Leben -> 5 Sekunden Cooldown bis zur nächsten Boss-Frage!
-        en.quizCooldown = ENEMY_QUIZ_COOLDOWN_TICKS;
-        en.attackCooldown = ENEMY_QUIZ_COOLDOWN_TICKS;
+        const cdTicks = GS.heroStats?.fastEnemyCooldown ? Math.round(ENEMY_QUIZ_COOLDOWN_TICKS * 0.5) : ENEMY_QUIZ_COOLDOWN_TICKS;
+        en.quizCooldown = cdTicks;
+        en.attackCooldown = 35; // Boss greift nach ~0.6s wieder aktiv an!
         SoundFX.chest();
         showToast(`Volltreffer! ${enemyName} hat noch ${en.hp}/${en.maxHp} Leben (5s Abklingzeit bis zum nächsten Angriff)!`, '⚔️');
         updateDungeonHUD();
@@ -2224,35 +2258,60 @@ function triggerEnemyEncounter(room, en) {
 
       en.defeated = true;
       if (def.isEndGuard) {
-        GS.ending = true;
         SoundFX.victory();
-        showToast(`${enemyName} wurde besiegt!`, '🏆');
+        // Physische Welt-Siegestruhe spawnt am Platz des Bosses (leicht versetzt, falls der Held genau dort steht!)
+        let cx = Math.round(en.x);
+        let cy = Math.round(en.y);
+        if (Math.hypot(p.x - cx, p.y - cy) < 36) {
+          cy = cy > 208 ? cy - 42 : cy + 42;
+        }
+        GS.victoryChest = {
+          x: cx,
+          y: cy,
+          tier: `world_${GS.worldId}`,
+          opened: false,
+          lootRoll: null,
+          newlyWonBook: false
+        };
+        showToast(`🏆 ${enemyName} besiegt! Laufe zur Siegestruhe und öffne sie mit [E]!`, '🎁');
         updateDungeonHUD();
-        setTimeout(() => finishVictory(), 550);
       } else {
         SoundFX.chest();
-        const dropKind = GS.hearts < GS.maxHearts ? 'heart' : 'mana';
+        // Bevorzuge fehlende Ressource oder einen noch freien Trankplatz im Gürtel
+        let dropKind = 'heart';
+        if (GS.hearts < GS.maxHearts) dropKind = 'heart';
+        else if (GS.mana < GS.maxMana) dropKind = 'mana';
+        else if (canCarryMorePotion('potion_heal', 1)) dropKind = 'heart';
+        else if (canCarryMorePotion('potion_mana', 1)) dropKind = 'mana';
+        else dropKind = Math.random() < 0.5 ? 'heart' : 'mana';
+
+        const potId = dropKind === 'mana' ? 'potion_mana' : 'potion_heal';
+        const fitsInBag = canCarryMorePotion(potId, 1);
+
         room.potions.push({
           tx: Math.max(2, Math.min(10, Math.floor(en.x / 32))),
           ty: Math.max(2, Math.min(10, Math.floor(en.y / 32))),
           kind: dropKind,
           collected: false
         });
-        showToast(`${enemyName} besiegt! ${dropKind === 'heart' ? 'Heiltrank' : 'Manatrank'} gedroppt.`, '⚔️');
+        const dropLabel = fitsInBag
+          ? (dropKind === 'heart' ? 'Heiltrank (für Rucksack)' : 'Manatrank (für Rucksack)')
+          : (dropKind === 'heart' ? 'Sofort-Herz ❤️ (Tasche voll)' : 'Kleine Mana-Phiole 💧 (Tasche voll)');
+        showToast(`${enemyName} besiegt! ${dropLabel} gedroppt.`, '⚔️');
         updateDungeonHUD();
       }
     },
     onFail: () => {
-      // Falsche Antwort bei Gegner / Boss -> 5 Sekunden Cooldown, bevor man erneut fragen kann!
-      en.quizCooldown = ENEMY_QUIZ_COOLDOWN_TICKS;
-      en.attackCooldown = ENEMY_QUIZ_COOLDOWN_TICKS;
+      const cdTicks = GS.heroStats?.fastEnemyCooldown ? Math.round(ENEMY_QUIZ_COOLDOWN_TICKS * 0.5) : ENEMY_QUIZ_COOLDOWN_TICKS;
+      en.quizCooldown = cdTicks;
+      en.attackCooldown = 35; // Gegner/Boss darf sofort nach Ablauf der 1s Unbesiegbarkeit wieder angreifen!
       en.attackTimer = en.attackDuration;
       en.attackDealtHit = true;
-      damagePlayer(`${enemyName} trifft dich (-1 Herz)! 5s Abklingzeit bis zum nächsten Versuch.`, {
+      damagePlayer(`${enemyName} trifft dich (-1 Herz)! Vorsicht: Gegner bleibt aktiv!`, {
         ignoreInvuln: true, knockFromX: en.x, knockFromY: en.y
       });
-    },
-    onCancel: () => { p.invulnTimer = Math.max(p.invulnTimer, 60); }
+    }, 
+    onCancel: () => { p.invulnTimer = Math.max(p.invulnTimer, INVULN_DURATION);}
   });
 }
 
@@ -2294,6 +2353,69 @@ function performAction() {
   if (!GS || !GS.active || GS.paused || GS.actionLocked || GS.ending) return;
   const p = GS.player;
   const room = curRoom();
+
+  // SIEGESTRUHE NACH BOSS-/WÄCHTER-KAMPF ÖFFNEN (ohne erneute Quiz-Frage -> zeigt Inhalt & teleportiert danach hinaus!)
+  if (!room.isInterior && room.id === GS.finalRoomId && GS.victoryChest && !GS.victoryChest.opened) {
+    const vc = GS.victoryChest;
+    if (Math.hypot(p.x - vc.x, p.y - vc.y) < 56) {
+      p.facing = vc.x < p.x ? 'left' : 'right';
+      p.attackTimer = 16;
+      vc.opened = true;
+      GS.paused = true;
+      SoundFX.chest();
+
+      const gemMeta = getWorldGemMeta(GS.worldId);
+      const newlyWonBook = GS.subConfig.isBoss ? collectSacredBook(GS.worldId) : false;
+      const bookMeta = SACRED_BOOKS[GS.worldId];
+      const lootRoll = rollBossChestLoot(GS.worldId, GS.subConfig.index ?? 0, playerState.ownedGear);
+
+      if (lootRoll) {
+        if (!lootRoll.isDuplicate) unlockGear(lootRoll.item.id, true);
+        else addWorldGems(GS.worldId, lootRoll.duplicateGems);
+      }
+      vc.lootRoll = lootRoll;
+      vc.newlyWonBook = newlyWonBook;
+      saveState();
+      updateDungeonHUD();
+
+      const openWorldLootAnim = () => {
+        if (!lootRoll) {
+          finishVictory();
+          return;
+        }
+        playChestOpeningAnimation({
+          tier: vc.tier,
+          badge: lootRoll.isDuplicate
+            ? `🎁 WELT-${GS.worldId}-SCHATZTRUHE`
+            : `✨ NEUE ${lootRoll.item.slot === 'weapon' ? 'WAFFE' : 'RELIQUIE'}!`,
+          itemHtml: gearIconHtml(lootRoll.item, 'w-14 h-14'),
+          title: lootRoll.item.name,
+          subtitle: lootRoll.isDuplicate
+            ? `Bereits im Inventar → +${lootRoll.duplicateGems} ${gemMeta.name} erhalten!`
+            : lootRoll.item.desc,
+          isJackpot: GS.subConfig.isBoss || lootRoll.item.rarity === 'legendary' || lootRoll.item.rarity === 'epic',
+          soundFX: SoundFX,
+          onComplete: () => finishVictory()
+        });
+      };
+
+      if (newlyWonBook) {
+        playChestOpeningAnimation({
+          tier: 'academy',
+          badge: `📚 HEILIGES BUCH ${GS.worldId} GEBORGEN!`,
+          itemHtml: spriteImg(bookMeta.spriteKey, bookMeta.icon, 'w-16 h-16'),
+          title: bookMeta.name,
+          subtitle: 'Das heilige Buch kehrt auf seinen Sockel in der großen Bibliothek zurück!',
+          isJackpot: true,
+          soundFX: SoundFX,
+          onComplete: openWorldLootAnim
+        });
+      } else {
+        openWorldLootAnim();
+      }
+      return;
+    }
+  }
 
   // A) IM INNENRAUM (HAUS / GELEHRTEN-NEBENKAMMER): Holztruhe mit der Gebietskarte öffnen!
   // A) IM INNENRAUM (HÄNDLERZELT ODER KARTOGRAPHEN-HAUS)
@@ -2452,7 +2574,6 @@ function performAction() {
               };
             }
 
-            updateDungeonHUD();
             playChestOpeningAnimation({
               ...animData,
               soundFX: SoundFX,
@@ -2532,7 +2653,10 @@ function finishVictory() {
     doubled: clearBonus.doubled,
     wrongAnswers: GS.wrongAnswers,
     manaSpent: GS.manaSpent,
-    healPotionsUsed: GS.healPotionsUsed
+    healPotionsUsed: GS.healPotionsUsed,
+    preRolledLoot: GS.victoryChest?.lootRoll ?? null,
+    preCollectedBook: Boolean(GS.victoryChest?.newlyWonBook),
+    chestAlreadyOpenedInRoom: Boolean(GS.victoryChest?.opened)
   });
 }
 
@@ -2745,6 +2869,7 @@ function renderQuickDeckHUD() {
     const manaIcons   = '💧'.repeat(GS.mana)   + '<span class="opacity-30">' + '⚪'.repeat(Math.max(0, GS.maxMana - GS.mana)) + '</span>';
     const gemBadge    = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border ${gemMeta.borderClass} ${gemMeta.textClass} text-xs font-extrabold">${spriteImg(gemMeta.key, gemMeta.emoji, 'w-3.5 h-3.5 inline-block')}<span>${curGems}</span></span>`;
     const diamBadge   = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-cyan-400/50 text-cyan-300 text-xs font-extrabold">${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 inline-block')}<span>${curDiamonds}</span></span>`;
+    const invBtnHtml  = `<button id="btn-quick-status-inv" type="button" class="px-2.5 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/70 text-white text-xs font-extrabold shadow transition">🎒 Inventar</button>`;
     const shieldBadge = GS.shieldCharges > 0 ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-400/50 text-cyan-200 text-[11px]">🛡️ ${GS.shieldCharges}</span>` : '';
     const hgBadge     = GS.hourglassActive ? `<span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/50 text-amber-200 text-[11px]">⏳ 2× Zeit</span>` : '';
     statusEl.innerHTML = `
@@ -2752,9 +2877,18 @@ function renderQuickDeckHUD() {
       <span class="tracking-tight">${manaIcons}</span>
       ${gemBadge}
       ${diamBadge}
+      ${invBtnHtml}
       ${shieldBadge}
       ${hgBadge}
     `;
+    const quickInvBtn = document.getElementById('btn-quick-status-inv');
+    if (quickInvBtn) {
+      quickInvBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('qa:open-inventory'));
+      };
+    }
   }
 
   // 2. Große Waffen- / Artefakt-Umschaltbuttons (bzw. Schlüssel im Boss-Dungeon)
@@ -3002,15 +3136,54 @@ function drawMinimap() {
 }
 
 /* ================= 10. GEGNER-KI, LOOP & CANVAS-RENDERING (INKL. HAUS-INNENRAUM & MARKTSTÄNDE) ================= */
+const WORLD_BOSS_ORB_COLORS = {
+  1: { core: '#ecfdf5', mid: '#10b981', glow: 'rgba(16, 185, 129, 0)' },  // Welt 1: Smaragd-Sphäre
+  2: { core: '#fef08a', mid: '#f97316', glow: 'rgba(220, 38, 38, 0)' },   // Welt 2: Magma-Feuerball
+  3: { core: '#f0f9ff', mid: '#38bdf8', glow: 'rgba(168, 85, 247, 0)' },  // Welt 3: Astral-Komet
+  4: { core: '#fefce8', mid: '#facc15', glow: 'rgba(217, 119, 6, 0)' }    // Welt 4: Topas-Impuls
+};
+
 function updateEnemyAI(room, p) {
   if (room.isInterior) return;
   const en = room.enemy;
   if (!en || en.defeated) return;
   const def = ENEMY_DEFS[en.type];
+  const dispName = getEnemyDisplayName(en.type, GS.worldId);
 
   if (en.attackCooldown > 0) en.attackCooldown--;
   if (en.turnCooldown > 0) en.turnCooldown--;
   if (en.quizCooldown > 0) en.quizCooldown--;
+
+  // Kontinuierliche Energie-/Feuerbälle für ALLE Unterlevel-Wächter & Dungeon-Bosse (auch während quizCooldown!)
+  if (def.isEndGuard) {
+    if (en.fireCooldown === undefined) en.fireCooldown = 80;
+    en.fireCooldown--;
+    if (en.fireCooldown <= 0) {
+      // Moderate, faire Frequenz: ~2,2s beim großen Dungeon-Boss (.B), ~2,8s beim Unterlevel-Wächter (.1-.4)
+      en.fireCooldown = GS.isBossDungeon ? 130 : 168;
+      en.facing = p.x < en.x ? 'left' : 'right';
+
+      const spawnY = en.y - (def.kind === 'champion' ? 22 : 12);
+      const baseAng = Math.atan2((p.y - 6) - spawnY, p.x - en.x);
+      const orbSpd = GS.isBossDungeon ? 2.05 : 1.75;
+      // Großer Dungeon-Boss ab der letzten Phase feuert einen 2er-Fächer, sonst 1 gezielter Ball
+      const shotCount = (GS.isBossDungeon && en.hp === 1) ? 2 : 1;
+
+      for (let i = 0; i < shotCount; i++) {
+        const spread = shotCount === 2 ? (i === 0 ? -0.22 : 0.22) : 0;
+        GS.enemyProjectiles.push({
+          x: en.x,
+          y: spawnY,
+          vx: Math.cos(baseAng + spread) * orbSpd,
+          vy: Math.sin(baseAng + spread) * orbSpd,
+          radius: GS.isBossDungeon ? 8 : 6.5,
+          age: 0,
+          enemyName: dispName
+        });
+      }
+      SoundFX.shoot();
+    }
+  }
 
   const dist = Math.hypot(p.x - en.x, p.y - en.y);
   const attackRange = def.kind === 'champion' ? 50 : 30;
@@ -3023,7 +3196,7 @@ function updateEnemyAI(room, p) {
     if (!en.attackDealtHit && elapsed >= strikeMoment) {
       en.attackDealtHit = true;
       if (Math.hypot(p.x - en.x, p.y - en.y) <= attackRange + 8 && p.invulnTimer === 0) {
-        damagePlayer(`💥 ${def.name} hat dich getroffen (-1 ❤️)!`, {
+        damagePlayer(`💥 ${dispName} hat dich getroffen (-1 ❤️)!`, {
           ignoreInvuln: false, knockFromX: en.x, knockFromY: en.y
         });
       }
@@ -3031,7 +3204,8 @@ function updateEnemyAI(room, p) {
     return;
   }
 
-  if (dist <= attackRange && en.attackCooldown === 0 && !en.quizCooldown && p.invulnTimer === 0) {
+  // WICHTIG: Kein !en.quizCooldown mehr -> Gegner & Bosse schlagen auch während des Fragen-Cooldowns zu, sobald die 1s Invuln vorbei ist!
+  if (dist <= attackRange && en.attackCooldown === 0 && p.invulnTimer === 0) {
     en.facing = p.x < en.x ? 'left' : 'right';
     en.attackTimer = en.attackDuration;
     en.attackDealtHit = false;
@@ -3123,6 +3297,29 @@ function loop() {
         }
       });
       GS.projectiles = GS.projectiles.filter(pr => !pr.done && pr.age < 120);
+    } // <--- WICHTIG: Hier endet GS.projectiles!
+
+    // Boss-Feuerbälle unabhängig von eigenen Würfen JEDEN Frame bewegen!
+    if (GS.enemyProjectiles?.length) {
+      const roomNow = curRoom();
+      if (roomNow.isInterior || !roomNow.enemy || roomNow.enemy.defeated) {
+        GS.enemyProjectiles = [];
+      } else {
+        GS.enemyProjectiles = GS.enemyProjectiles.filter(ep => {
+          ep.age++;
+          ep.x += ep.vx;
+          ep.y += ep.vy;
+          if (Math.hypot(ep.x - GS.player.x, ep.y - (GS.player.y - 6)) < (ep.radius + 9)) {
+            if (GS.player.invulnTimer === 0) {
+              damagePlayer(`🔥 Energieball von ${ep.enemyName} hat dich erwischt (-1 ❤️)!`, {
+                ignoreInvuln: false, knockFromX: ep.x - ep.vx * 4, knockFromY: ep.y - ep.vy * 4
+              });
+            }
+            return false;
+          }
+          return ep.age < 220 && ep.x > 16 && ep.x < 400 && ep.y > 16 && ep.y < 400;
+        });
+      }
     }
 
     if (GS.actionLocked || GS.ending) {
@@ -3181,15 +3378,41 @@ function loop() {
 
     if (!room.isInterior && room.potions) {
       room.potions.forEach(pot => {
-        if (!pot.collected && Math.hypot(p.x - (pot.tx * 32 + 16), p.y - (pot.ty * 32 + 16)) < 22) {
-          if (pot.kind === 'mana' && GS.mana < GS.maxMana) {
-            pot.collected = true; GS.mana = Math.min(GS.maxMana, GS.mana + 1);
-            SoundFX.pickup(); updateDungeonHUD(); showToast('Manatrank aufgesammelt (+1 💧)!', '💧');
-          } else if (pot.kind !== 'mana' && GS.hearts < GS.maxHearts) {
-            pot.collected = true; GS.hearts = Math.min(GS.maxHearts, GS.hearts + 1);
-            GS.healPotionsUsed += 1;
-            SoundFX.pickup(); updateDungeonHUD(); showToast('Heiltrank aufgesammelt (+1 ❤️)!', '❤️');
-          }
+        if (pot.collected) return;
+        const dist = Math.hypot(p.x - (pot.tx * 32 + 16), p.y - (pot.ty * 32 + 16));
+        if (dist >= 22) return;
+
+        const isMana = pot.kind === 'mana';
+        const potionId = isMana ? 'potion_mana' : 'potion_heal';
+
+        // 1. Fall: Im Trankgürtel ist noch Platz -> Trank wandert unbenutzt in den Rucksack!
+        if (canCarryMorePotion(potionId, 1)) {
+          pot.collected = true;
+          addPotion(potionId, 1);
+          SoundFX.pickup();
+          updateDungeonHUD();
+          showToast(
+            isMana
+              ? '🧪 Manatrank eingesteckt! (Im Schnellgürtel jederzeit einsetzbar)'
+              : '🧪 Heiltrank eingesteckt! (Im Schnellgürtel jederzeit einsetzbar)',
+            '🎒'
+          );
+          return;
+        }
+
+        // 2. Fall (Variante A): Trankgürtel dieser Sorte ist schon voll -> wirkt als Sofort-Herz (+1 ❤️) bzw. kleine Mana-Phiole (+1 💧)!
+        if (isMana && GS.mana < GS.maxMana) {
+          pot.collected = true;
+          GS.mana = Math.min(GS.maxMana, GS.mana + 1);
+          SoundFX.pickup();
+          updateDungeonHUD();
+          showToast('💧 Kleine Mana-Phiole aufgenommen (+1 Mana, da Trankplatz voll)!', '💧');
+        } else if (!isMana && GS.hearts < GS.maxHearts) {
+          pot.collected = true;
+          GS.hearts = Math.min(GS.maxHearts, GS.hearts + 1);
+          SoundFX.pickup();
+          updateDungeonHUD();
+          showToast('❤️ Kleines Herz aufgenommen (+1 Herz, da Trankplatz voll)!', '❤️');
         }
       });
     }
@@ -3560,8 +3783,15 @@ function renderCanvas() {
     const floatY = Math.sin(tick * 0.12) * 2;
     room.potions.forEach(pot => {
       if (pot.collected) return;
-      const spr = pot.kind === 'mana' ? CutSprites.icon_potion_mana : CutSprites.icon_potion_heal;
-      drawTileOrFallback(ctx, spr, pot.kind === 'mana' ? '#38bdf8' : '#ef4444', pot.tx * 32 + 4, pot.ty * 32 + 4 + floatY, 24, 24);
+      const isMana = pot.kind === 'mana';
+      const fitsBag = canCarryMorePotion(isMana ? 'potion_mana' : 'potion_heal', 1);
+      // Wenn noch Platz im Gürtel ist: echte Trankflasche (24x24). Wenn Gürtel voll ist: kleines Herz / Mana-Tropfen (20x20)!
+      const spr = fitsBag
+        ? (isMana ? CutSprites.icon_potion_mana : CutSprites.icon_potion_heal)
+        : (isMana ? (CutSprites.icon_mana || CutSprites.icon_potion_mana) : (CutSprites.icon_heart || CutSprites.icon_potion_heal));
+      const size = fitsBag ? 24 : 20;
+      const pad = Math.round((32 - size) / 2);
+      drawTileOrFallback(ctx, spr, isMana ? '#38bdf8' : '#ef4444', pot.tx * 32 + pad, pot.ty * 32 + pad + floatY, size, size);
     });
 
     // Schwebende Gebietskarte mitten im Boss-Dungeon (wird direkt bei Berührung eingesammelt!)
@@ -3656,13 +3886,45 @@ function renderCanvas() {
     }
   }
 
+  // Physische Welt-Siegestruhe nach Sieg über den Endwächter / Dungeon-Boss
+  if (room.id === GS.finalRoomId && GS.victoryChest) {
+    const vc = GS.victoryChest;
+    const pulse = 0.24 + Math.sin(tick * 0.12) * 0.10;
+    const auraCols = {
+      1: `rgba(52, 211, 153, ${pulse})`,
+      2: `rgba(251, 113, 133, ${pulse})`,
+      3: `rgba(56, 189, 248, ${pulse})`,
+      4: `rgba(250, 204, 21, ${pulse})`
+    };
+    ctx.save();
+    ctx.fillStyle = auraCols[GS.worldId] || auraCols[1];
+    ctx.beginPath();
+    ctx.arc(vc.x, vc.y + 4, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(vc.x, vc.y + 12, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const sprKey = vc.opened ? `chest_${vc.tier}_open` : `chest_${vc.tier}`;
+    const vcSpr = CutSprites[sprKey] || (vc.opened ? CutSprites.chest_gold_open : CutSprites.chest_gold);
+    drawTileOrFallback(ctx, vcSpr, '#f59e0b', vc.x - 16, vc.y - 16, 32, 32);
+
+    if (!vc.opened) {
+      drawPrompt(ctx, vc.x, vc.y - 18, '🎁 [E] Siegestruhe plündern!', '#fde047');
+    }
+  }
+
   // Mitlaufendes Haustier
   if (GS.petCompanion) {
     const pet = GS.petCompanion;
     const petFrames = (pet.isMoving ? CutSprites[`${pet.id}_walk`] : CutSprites[`${pet.id}_idle`])
       || CutSprites[`${pet.id}_frames`];
+    if (pet.id === 'pet_lumina' && !petFrames?.length) drawProceduralLuminaPet(ctx, pet.x, pet.y + 8, tick, 1);
     // Nur der Astral-Rochen (pet_owl) schwebt in der Luft – Kitz, Otter & Waschbär laufen auf dem Boden!
-    const floatBob = pet.id === 'pet_owl' ? Math.sin(tick * 0.14) * 2.4 - 3 : 0;
+    const floatBob = pet.id === 'pet_lumina' ? Math.sin(tick * 0.14) * 2.4 - 3 : 0;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
     ctx.beginPath();
     ctx.ellipse(Math.round(pet.x), Math.round(pet.y + 8), 8, 3, 0, 0, Math.PI * 2);
@@ -3676,34 +3938,7 @@ function renderCanvas() {
     }
   }
 
-  // Magische Kleiderschrank-Aura exakt auf Fußhöhe (p.y + 8) unter den Stiefeln des Helden!
-  const auraColors = {
-    emerald: '#4ade80',
-    arcane: '#c084fc',
-    flame: '#fb923c',
-    gold: '#facc15',
-    tesla: '#22d3ee',
-    stardust: '#e879f9',
-    prism: `hsl(${(tick * 3) % 360}, 90%, 62%)`
-  };
-  const activeAuraCol = auraColors[playerState.equippedAura];
-  if (activeAuraCol) {
-    const aPulse = 1 + Math.sin(tick * 0.12) * 0.12;
-    ctx.save();
-    ctx.fillStyle = activeAuraCol;
-    ctx.globalAlpha = 0.16;
-    ctx.beginPath();
-    ctx.ellipse(Math.round(p.x), Math.round(p.y + 8), 14 * aPulse, 5.5 * aPulse, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = activeAuraCol;
-    ctx.globalAlpha = 0.8;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.ellipse(Math.round(p.x), Math.round(p.y + 8), 14 * aPulse, 5.5 * aPulse, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  drawHeroFootAura(ctx, p.x, p.y + 8, playerState.equippedAura, tick, 14, 5.5);
 
   // Held (Stiefelsohlen landen mit dy = -43 exakt bei p.y + 8 auf Schatten & Aura!)
   const outfit = GS.outfitId;
@@ -3726,19 +3961,28 @@ function renderCanvas() {
   }
 
   ctx.save();
-  const vertBounce = p.movingVerticalOnly ? Math.abs(Math.sin(p.animPos * 1.3)) * -2.5 : 0;
+  const vertBounce = p.movingVerticalOnly ? Math.abs(Math.sin((p.animPos || 0) * 1.3)) * -2.5 : 0;
   ctx.translate(Math.round(p.x), Math.round(p.y + vertBounce));
   if (p.facing === 'left') ctx.scale(-1, 1);
 
-  if (p.attackTimer > 0 && CutSprites[`hero_${outfit}_attack`]) {
-    const frames = CutSprites[`hero_${outfit}_attack`];
-    const prog = ((18 - p.attackTimer) / 18) * (frames.length - 0.01);
-    drawBlendedFrames(ctx, frames, prog, -26, -43, 52, 52, heroAlpha);
-  } else if (p.isMoving && CutSprites[`hero_${outfit}_run`]) {
-    drawBlendedFrames(ctx, CutSprites[`hero_${outfit}_run`], p.animPos, -26, -43, 52, 52, heroAlpha);
-  } else if (CutSprites[`hero_${outfit}_idle`]) {
-    drawBlendedFrames(ctx, CutSprites[`hero_${outfit}_idle`], p.animPos, -26, -43, 52, 52, heroAlpha);
-  }
+  const heroPose = p.attackTimer > 0 ? 'attack' : (p.isMoving ? 'run' : 'idle');
+  const heroAnim = p.attackTimer > 0
+    ? ((18 - p.attackTimer) / 18) * ((CutSprites[`hero_${outfit}_attack`]?.length || 4) - 0.01)
+    : (p.animPos || 0);
+
+  drawPaperDollHero(ctx, {
+    outfitId: outfit,
+    pose: heroPose,
+    animPos: heroAnim,
+    dx: -26,
+    dy: -43,
+    w: 52,
+    h: 52,
+    alpha: heroAlpha,
+    equippedGear: playerState.equippedGear,
+    isAttacking: p.attackTimer > 0,
+    tick
+  });
   ctx.restore();
 
   // 2.5D-Überlappung (Bäume, Kakteen, Kristalltürme & Säulen vor dem Helden) + Biom-Partikel
@@ -3805,6 +4049,24 @@ function renderCanvas() {
         ctx.rotate(pr.rot);
         if (spr) ctx.drawImage(spr, -13, -13, 26, 26);
       }
+      ctx.restore();
+    });
+  }
+
+  // Fliegende Boss-Feuerbälle in der jeweiligen Weltfarbe
+  if (GS.enemyProjectiles && GS.enemyProjectiles.length > 0) {
+    const orbCols = WORLD_BOSS_ORB_COLORS[GS.worldId] || WORLD_BOSS_ORB_COLORS[1];
+    GS.enemyProjectiles.forEach(ep => {
+      const r = ep.radius + 4;
+      const g = ctx.createRadialGradient(ep.x, ep.y, 1.5, ep.x, ep.y, r);
+      g.addColorStop(0, orbCols.core);
+      g.addColorStop(0.5, orbCols.mid);
+      g.addColorStop(1, orbCols.glow);
+      ctx.save();
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ep.x, ep.y, r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     });
   }
@@ -3947,12 +4209,21 @@ function setupControls() {
     btn.addEventListener('touchstart', on, { passive: false }); btn.addEventListener('touchend', off, { passive: false });
   });
 
-  document.getElementById('btnActionTouch').onclick = e => { e.preventDefault(); performAction(); };
+  const toggleDpadBtn = document.getElementById('btn-toggle-classic-dpad');
+  if (toggleDpadBtn) toggleDpadBtn.onclick = e => { e.preventDefault(); performAction(); };
 
   document.getElementById('btnUseMana').onclick = () => {
     if (!activeQuiz || activeQuiz.answered || activeQuiz.hintUsed || GS.mana <= 0) return;
-    GS.mana -= 1;
-    GS.manaSpent += 1;
+
+    const freeChance = GS.heroStats?.freeHintChancePct || 0;
+    const isFreeHint = Math.random() * 100 < freeChance;
+    if (!isFreeHint) {
+      GS.mana = Math.max(0, GS.mana - 1);
+      GS.manaSpent += 1;
+    } else {
+      showToast('🔮 Gratis-Tipp ausgelöst (0 Mana verbraucht)!', '✨');
+    }
+
     activeQuiz.hintUsed = true;
     SoundFX.hint();
     document.getElementById('quizHintText').textContent = activeQuiz.qObj.hint;
@@ -4120,7 +4391,6 @@ function setupControls() {
     quickActBtn.addEventListener('click', (e) => { e.preventDefault(); performAction(); });
   }
 
-  const toggleDpadBtn = document.getElementById('btn-toggle-classic-dpad');
   if (toggleDpadBtn) {
     toggleDpadBtn.onclick = () => {
       document.getElementById('classic-dpad-box')?.classList.toggle('hidden');
@@ -4179,4 +4449,25 @@ export function teacherDungeonInstantWin() {
   const needsMap = (GS.subConfig?.id && ['1-2', '2-3', '3-1', '4-3'].includes(GS.subConfig.id));
   GS.hasMap = needsMap;
   finishVictory();
+}
+
+export function getDungeonInventorySnapshot() {
+  if (!GS || !GS.active) return null;
+  const visitedCount = GS.rooms.filter(r => r.visited).length;
+  return {
+    active: true,
+    subName: GS.subConfig?.name || '',
+    hasMap: Boolean(GS.hasMap),
+    exploredText: `${visitedCount}/${GS.rooms.length} Orte`,
+    missions: evaluateSublevelMissions(GS),
+    drawMinimapTo(targetCanvas) {
+      const orig = document.getElementById('minimapCanvas');
+      drawMinimap();
+      if (orig && targetCanvas) {
+        const tctx = targetCanvas.getContext('2d');
+        tctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+        tctx.drawImage(orig, 0, 0, targetCanvas.width, targetCanvas.height);
+      }
+    }
+  };
 }

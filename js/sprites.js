@@ -3,6 +3,17 @@
 
 const ASSET_FILES = {
 
+  pet_sheet_dragon:    './assets/drizzwing_all.png',
+  pet_sheet_lumenling: './assets/lumenling_all.png',
+  pet_atlas_penguin:   './assets/All_Actions_Atlas.png',
+  pet_atlas_snake:     './assets/All_Actions_Atlas (1).png',
+  pet_atlas_frog:      './assets/All_Actions_Atlas (2).png',
+  pet_atlas_ferret:    './assets/All_Actions_Atlas (3).png',
+
+  icons: './assets/icons.png',
+  icons_full: './assets/icons_full_32.png',
+  dusk_weapons: './assets/dusk_weapons.png',
+
   npc_peddler:        './assets/northfolk_peddler_256x256_work_sheet.png',
   npc_potter:         './assets/northfolk_potter_256x256_work_sheet.png',
   npc_boatbuilder:    './assets/northfolk_boatbuilder_256x256_work_sheet.png',
@@ -15,7 +26,6 @@ const ASSET_FILES = {
   pet_sheet_ray:   './assets/auroray_all.png',
   pet_sheet_coon:  './assets/coppercoon_all.png',
 
-  icons: './assets/icons.png',
   char_mage: './assets/char_blue_1.png',
   char_knight: './assets/char_green_1.png',
   char_astro: './assets/char_purple_1.png',
@@ -461,16 +471,187 @@ function slicePetAllSheet(sheetImg, outSize = 48) {
   };
 }
 
+// Schneidet einen 4x14-Haustier-Atlas (Pinguin, Schlange, Frosch, weißer Marder) in Portrait, Idle- & Walk-Frames!
+function slicePetAtlas4x15(sheetImg, outSize = 48, { idleRows = [0, 1], walkRows = [3, 4, 5], facesRight = true } = {}) {
+  if (!sheetImg) return null;
+  const cols = 4;
+  // Quadratische Zellen automatisch erkennen (bei 4 Spalten = exakt 14 Zeilen statt 15!)
+  const cellW = Math.floor(sheetImg.width / cols);
+  const rows = Math.max(1, Math.round(sheetImg.height / cellW));
+  const cellH = Math.floor(sheetImg.height / rows);
+  const corner = cropToCanvas(sheetImg, 0, 0, 4, 4).getContext('2d').getImageData(0, 0, 1, 1).data;
+
+  // Entfernt isolierte Pixel-Fragmente am oberen/unteren Rand, die nicht mit dem Hauptkörper verbunden sind
+  const keepMainBodyOnly = (ctx, w, h) => {
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const labels = new Int32Array(w * h);
+    const sizes = [0];
+    let nextLabel = 1;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (labels[idx] !== 0 || d[idx * 4 + 3] <= 20) continue;
+        const lbl = nextLabel++;
+        let count = 0;
+        const q = [idx];
+        labels[idx] = lbl;
+        while (q.length) {
+          const cur = q.pop();
+          count++;
+          const cx = cur % w, cy = (cur - cx) / w;
+          for (let ny = Math.max(0, cy - 1); ny <= Math.min(h - 1, cy + 1); ny++) {
+            for (let nx = Math.max(0, cx - 1); nx <= Math.min(w - 1, cx + 1); nx++) {
+              const nIdx = ny * w + nx;
+              if (labels[nIdx] === 0 && d[nIdx * 4 + 3] > 20) {
+                labels[nIdx] = lbl;
+                q.push(nIdx);
+              }
+            }
+          }
+        }
+        sizes[lbl] = count;
+      }
+    }
+
+    if (sizes.length <= 2) return; // Nur 1 zusammenhängender Körper -> alles sauber!
+    let mainLbl = 1;
+    for (let l = 2; l < sizes.length; l++) {
+      if (sizes[l] > sizes[mainLbl]) mainLbl = l;
+    }
+    for (let i = 0; i < w * h; i++) {
+      // Behalte den Hauptkörper + größere nahe Details (z. B. Funken), lösche abgeschnittene Rand-Reste (< 12% vom Körper am Rand)
+      const lbl = labels[i];
+      if (lbl !== 0 && lbl !== mainLbl && sizes[lbl] < sizes[mainLbl] * 0.25) {
+        d[i * 4 + 3] = 0;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+  };
+
+  const extractRows = (rList) => {
+    const list = [];
+    rList.forEach(r => {
+      if (r >= rows) return;
+      for (let c = 0; c < cols; c++) {
+        const sx = Math.round(c * (sheetImg.width / cols));
+        const sy = Math.round(r * (sheetImg.height / rows));
+        const cell = cropToCanvas(sheetImg, sx, sy, cellW, cellH);
+        const cctx = cell.getContext('2d');
+        clearBorderBackground(cctx, cellW, cellH, corner[0], corner[1], corner[2], corner[3]);
+        keepMainBodyOnly(cctx, cellW, cellH);
+        list.push(cell);
+      }
+    });
+    return list;
+  };
+
+  const idleCells = extractRows(idleRows);
+  const walkCells = extractRows(walkRows);
+
+  let gMinX = cellW, gMaxX = 0, gMinY = cellH, gMaxY = 0;
+  [...idleCells, ...walkCells].forEach((cell) => {
+    const d = cell.getContext('2d').getImageData(0, 0, cellW, cellH).data;
+    for (let y = 0; y < cellH; y++) {
+      for (let x = 0; x < cellW; x++) {
+        if (d[(y * cellW + x) * 4 + 3] > 20) {
+          if (x < gMinX) gMinX = x;
+          if (x > gMaxX) gMaxX = x;
+          if (y < gMinY) gMinY = y;
+          if (y > gMaxY) gMaxY = y;
+        }
+      }
+    }
+  });
+
+  if (gMaxX <= gMinX || gMaxY <= gMinY) {
+    gMinX = 2; gMaxX = cellW - 3; gMinY = 2; gMaxY = cellH - 3;
+  }
+
+  const bodyW = gMaxX - gMinX + 1;
+  const bodyH = gMaxY - gMinY + 1;
+  const centerX = (gMinX + gMaxX) / 2;
+
+  const iconCanvas = document.createElement('canvas');
+  iconCanvas.width = outSize;
+  iconCanvas.height = outSize;
+  const ictx = iconCanvas.getContext('2d');
+  ictx.imageSmoothingEnabled = false;
+  const iconScale = Math.min((outSize - 4) / bodyW, (outSize - 4) / bodyH);
+  const idw = Math.round(bodyW * iconScale), idh = Math.round(bodyH * iconScale);
+  ictx.drawImage(
+    idleCells[0],
+    gMinX, gMinY, bodyW, bodyH,
+    Math.round((outSize - idw) / 2), Math.round((outSize - idh) / 2), idw, idh
+  );
+
+  const animScale = Math.min((outSize - 8) / bodyW, (outSize - 8) / bodyH);
+  const destFootY = outSize - 3;
+  const renderCell = (cell) => {
+    const out = document.createElement('canvas');
+    out.width = outSize;
+    out.height = outSize;
+    const octx = out.getContext('2d');
+    octx.imageSmoothingEnabled = false;
+    const dw = Math.round(cellW * animScale);
+    const dh = Math.round(cellH * animScale);
+    const dy = Math.round(destFootY - (gMaxY + 1) * animScale);
+
+    if (!facesRight) {
+      octx.save();
+      octx.translate(outSize, 0);
+      octx.scale(-1, 1);
+      const dx = Math.round(outSize / 2 - centerX * animScale);
+      octx.drawImage(cell, 0, 0, cellW, cellH, dx, dy, dw, dh);
+      octx.restore();
+    } else {
+      const dx = Math.round(outSize / 2 - centerX * animScale);
+      octx.drawImage(cell, 0, 0, cellW, cellH, dx, dy, dw, dh);
+    }
+    return out;
+  };
+
+  return {
+    icon: iconCanvas,
+    idle: idleCells.map(renderCell),
+    walk: walkCells.map(renderCell),
+    special: walkCells.map(renderCell)
+  };
+}
+
 function buildPetSprites() {
-  const petMappings = [
-    { key: 'pet_salamander', img: RawImages.pet_sheet_fawn  }, // Welt 1: Farn-Kitz
-    { key: 'pet_phoenix',    img: RawImages.pet_sheet_otter }, // Welt 2: Perlen-Otter
-    { key: 'pet_owl',        img: RawImages.pet_sheet_ray   }, // Welt 3: Astral-Rochen
-    { key: 'pet_griffin',    img: RawImages.pet_sheet_coon  }  // Welt 4: Kupfer-Waschbär
+  // 1. 17x6-Sheets (4 Welt-Pets + violett-blauer Questlord-Drache Lumina + grüne 100%-Echse Lumenling!)
+  const petMappings17x6 = [
+    { key: 'pet_salamander', img: RawImages.pet_sheet_fawn      }, // Welt 1: Farn-Kitz
+    { key: 'pet_phoenix',    img: RawImages.pet_sheet_otter     }, // Welt 2: Perlen-Otter
+    { key: 'pet_owl',        img: RawImages.pet_sheet_ray       }, // Welt 3: Astral-Rochen
+    { key: 'pet_griffin',    img: RawImages.pet_sheet_coon      }, // Welt 4: Kupfer-Waschbär
+    { key: 'pet_lumina',     img: RawImages.pet_sheet_dragon    }, // Questlord-Belohnung: Violett-blauer Drache!
+    { key: 'pet_lumenling',  img: RawImages.pet_sheet_lumenling }  // Finaler 100%-Boss: Grüne Leucht-Echse!
   ];
 
-  petMappings.forEach(({ key, img }) => {
+  petMappings17x6.forEach(({ key, img }) => {
     const sliced = slicePetAllSheet(img, 48);
+    if (sliced) {
+      CutSprites[key] = sliced.icon;
+      CutSprites[`${key}_idle`] = sliced.idle;
+      CutSprites[`${key}_walk`] = sliced.walk;
+      CutSprites[`${key}_special`] = sliced.special;
+      CutSprites[`${key}_frames`] = sliced.walk;
+    }
+  });
+
+  // 2. 4x15-Atlanten (Tutorial-Pinguin + die 3 Wochen-Streak-Haustiere Schlange, Frosch & weißer Marder!)
+  const petMappings4x15 = [
+    { key: 'pet_penguin', img: RawImages.pet_atlas_penguin, idleRows: [0, 1], walkRows: [2, 3, 4] },
+    { key: 'pet_snake',   img: RawImages.pet_atlas_snake,   idleRows: [0, 1], walkRows: [3, 4, 5] },
+    { key: 'pet_frog',    img: RawImages.pet_atlas_frog,    idleRows: [0, 1], walkRows: [3, 4, 5] },
+    { key: 'pet_ferret',  img: RawImages.pet_atlas_ferret,  idleRows: [0, 1], walkRows: [3, 4, 7, 8] }
+  ];
+
+  petMappings4x15.forEach(({ key, img, idleRows, walkRows }) => {
+    const sliced = slicePetAtlas4x15(img, 48, { idleRows, walkRows, facesRight: true });
     if (sliced) {
       CutSprites[key] = sliced.icon;
       CutSprites[`${key}_idle`] = sliced.idle;
@@ -1949,6 +2130,169 @@ function buildMerchantAndTentSprites() {
   });
 }
 
+// Zeichnet ein edles, geschlossenes Heiliges Kodex-Buch im Tutorial-Stil (mit Stern-Emblem, Goldbeschlag & Levelfarbe!)
+function buildClosedSacredBookIcon(coverDark, coverMain, coverLight, starCol = '#fef08a') {
+  return createHDTile32((px, rect, ctx) => {
+    // Sanfter magischer Schein
+    ctx.fillStyle = coverLight;
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath(); ctx.arc(16, 16, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Schräg stehender geschlossener Kodex (wie auf den 4 Sockeln im Tutorial!)
+    // Dunkle Außenkontur
+    for (let y = 4; y <= 27; y++) {
+      const tilt = Math.round((16 - y) * 0.22);
+      rect(6 + tilt, y, 19, 1, '#140c08');
+    }
+    // Buchrücken links + Vorderdeckel in Levelfarbe
+    for (let y = 5; y <= 24; y++) {
+      const tilt = Math.round((16 - y) * 0.22);
+      const lx = 7 + tilt;
+      rect(lx, y, 3, 1, coverDark);
+      rect(lx + 3, y, 14, 1, y === 5 || y === 24 ? '#eab308' : coverMain);
+      px(lx + 3, y, coverLight);
+      // Goldene Eckbeschläge
+      if (y <= 7 || y >= 22) {
+        px(lx + 15, y, '#fde047');
+        px(lx + 16, y, '#ca8a04');
+      }
+    }
+    // Helle Buchseiten unten + Lesezeichen-Band
+    for (let y = 25; y <= 26; y++) {
+      const tilt = Math.round((16 - y) * 0.22);
+      rect(8 + tilt, y, 16, 1, y === 25 ? '#fef3c7' : '#d6c7a9');
+    }
+    rect(13, 26, 2, 4, '#facc15');
+    px(13, 29, '#eab308');
+
+    // Leuchtendes 4-zackiges Naturgesetz-Sternsymbol auf dem Buchdeckel (wie im Tutorial!)
+    const cx = 17, cy = 14;
+    [[-3, 0], [3, 0], [0, -4], [0, 4]].forEach(([dx, dy]) => px(cx + dx, cy + dy, '#eab308'));
+    [[-2, 0], [2, 0], [0, -3], [0, 3], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -2], [0, 2]].forEach(([dx, dy]) => px(cx + dx, cy + dy, starCol));
+    [[-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]].forEach(([dx, dy]) => px(cx + dx, cy + dy, '#ffffff'));
+  });
+}
+
+function buildV2GearAndWeaponIcons() {
+  const wpSheet = RawImages.dusk_weapons;
+  const icSheet = RawImages.icons_full;
+
+  const cropWeapon = (col, row, size = 32) => {
+    if (!wpSheet) return null;
+    const cw = wpSheet.width / 10;
+    const ch = wpSheet.height / 10;
+    return cropToCanvas(wpSheet, Math.round(col * cw), Math.round(row * ch), Math.round(cw), Math.round(ch), size, size);
+  };
+
+  // WICHTIG: icons_full_32.png hat ein exaktes 32x32-Pixel-Raster (16 Spalten x 61 Zeilen = 512 x 1952 px)!
+  const cropFullIcon = (col, row, size = 32) => {
+    if (!icSheet) return null;
+    const cell = icSheet.width / 16; // exakt 32 px
+    const sx = Math.round(col * cell);
+    const sy = Math.round(row * cell);
+    if (sx + cell > icSheet.width || sy + cell > icSheet.height) return null;
+    return cropToCanvas(icSheet, sx, sy, Math.round(cell), Math.round(cell), size, size);
+  };
+
+  // 1. DIE 4 GESCHLOSSENEN HEILIGEN BÜCHER IM TUTORIAL-STIL & IN DEN 4 LEVELFARBEN!
+  CutSprites.book_icon_1 = buildClosedSacredBookIcon('#064e3b', '#10b981', '#6ee7b7', '#fef08a'); // Welt 1: Smaragdgrün
+  CutSprites.book_icon_2 = buildClosedSacredBookIcon('#7f1d1d', '#e11d48', '#fda4af', '#fef08a'); // Welt 2: Rubinrot
+  CutSprites.book_icon_3 = buildClosedSacredBookIcon('#1e3a8a', '#0284c7', '#7dd3fc', '#fef08a'); // Welt 3: Saphirblau
+  CutSprites.book_icon_4 = buildClosedSacredBookIcon('#78350f', '#d97706', '#fde047', '#ffffff'); // Welt 4: Topasgold
+
+  // 2. WAFFEN AUS Dusk_Weapons 1 Main.png
+  if (wpSheet) {
+    CutSprites.gear_wpn_training      = cropWeapon(2, 0);
+    CutSprites.gear_wpn_w1_thorn      = cropWeapon(3, 4);
+    CutSprites.gear_wpn_w1_vitalis    = cropWeapon(4, 1);
+    CutSprites.gear_wpn_w1_druidstaff = cropWeapon(3, 7);
+    CutSprites.gear_wpn_w2_sunblade   = cropWeapon(3, 2);
+    CutSprites.gear_wpn_w2_inferno    = cropWeapon(9, 1);
+    CutSprites.gear_wpn_w2_firebow    = cropWeapon(7, 5);
+    CutSprites.gear_wpn_w3_runeblade  = cropWeapon(7, 3);
+    CutSprites.gear_wpn_w3_cosmos     = cropWeapon(6, 0);
+    CutSprites.gear_wpn_w3_scepter    = cropWeapon(5, 7);
+    CutSprites.gear_wpn_w4_pendulum   = cropWeapon(7, 0);
+    CutSprites.gear_wpn_w4_archimedes = cropWeapon(8, 6);
+    CutSprites.gear_wpn_w4_wrench     = cropWeapon(9, 6);
+
+    CutSprites.slot_icon_weapon = cropWeapon(5, 0);
+
+    CutSprites.w1_hammer    = cropWeapon(2, 6);
+    CutSprites.w1_icesword  = cropWeapon(3, 0);
+    CutSprites.w1_flamebow  = cropWeapon(1, 5);
+    CutSprites.w2_boomerang = cropWeapon(9, 8);
+    CutSprites.w2_hammer    = cropWeapon(6, 6);
+    CutSprites.w2_icesword  = cropWeapon(7, 1);
+    CutSprites.w2_flamebow  = cropWeapon(8, 5);
+    CutSprites.w3_boomerang = cropWeapon(8, 8);
+    CutSprites.w3_hammer    = cropWeapon(7, 6);
+    CutSprites.w3_icesword  = cropWeapon(9, 2);
+    CutSprites.w3_flamebow  = cropWeapon(4, 5);
+    CutSprites.w4_hammer    = cropWeapon(5, 6);
+    CutSprites.w4_icesword  = cropWeapon(5, 0);
+    CutSprites.w4_flamebow  = cropWeapon(9, 5);
+
+    CutSprites.item_hammer   = CutSprites.w1_hammer;
+    CutSprites.item_icesword = CutSprites.w1_icesword;
+    CutSprites.item_flamebow = CutSprites.w1_flamebow;
+  }
+
+  // 3. EXAKTE 32x32-ZEILEN IN icons_full_32.png (Rüstungen = Zeile 38..41, Stiefel = Zeile 47..48, Schmuck = Zeile 26, 49 & 50!)
+  if (icSheet) {
+    // Rüstungen & Roben (Zeilen 38, 39, 40, 41 – keine Schilde aus 36/37 mehr!)
+    CutSprites.gear_arm_novice     = cropFullIcon(2, 38);  // Braune leichte Schüler-Lederweste
+    CutSprites.gear_arm_w1_bark    = cropFullIcon(10, 38); // Grüner Eichenrinden-Harnisch
+    CutSprites.gear_arm_w1_emerald = cropFullIcon(9, 40);  // Schwerer grüner Smaragd-Hüterpanzer
+    CutSprites.gear_arm_w2_ember   = cropFullIcon(12, 38); // Orangerote Glutleder-Rüstung
+    CutSprites.gear_arm_w2_magma   = cropFullIcon(11, 39); // Feuerroter Rubin-Flammenharnisch
+    CutSprites.gear_arm_w3_astral  = cropFullIcon(3, 41);  // Blaue Sternenweber-Robe
+    CutSprites.gear_arm_w3_aether  = cropFullIcon(12, 39); // Blaue Saphir-Ätherrüstung
+    CutSprites.gear_arm_w4_brass   = cropFullIcon(5, 39);  // Messing-Uhrwerkpanzer
+    CutSprites.gear_arm_w4_chronos = cropFullIcon(14, 40); // Goldene Topas-Meisterrüstung
+
+    // Echte Stiefel & Beinschienen (Zeilen 47 & 48 – keine Helme/Hüte aus 44/45 mehr!)
+    CutSprites.gear_bts_leather    = cropFullIcon(1, 47);  // Braune Leder-Reisestiefel
+    CutSprites.gear_bts_w1_moss    = cropFullIcon(7, 47);  // Grüne Moos-Wanderstiefel
+    CutSprites.gear_bts_w1_root    = cropFullIcon(1, 48);  // Grün-braune Wurzelwerk-Schienen
+    CutSprites.gear_bts_w2_dune    = cropFullIcon(0, 48);  // Sandbraune Wüstenläufer-Stiefel
+    CutSprites.gear_bts_w2_phoenix = cropFullIcon(3, 48);  // Feuerrote Glutspur-Beinschienen
+    CutSprites.gear_bts_w3_mystic  = cropFullIcon(2, 48);  // Blaue Äther-Stiefel
+    CutSprites.gear_bts_w3_scholar = cropFullIcon(4, 48);  // Violette Stiefel der Sternwarte
+    CutSprites.gear_bts_w4_gears   = cropFullIcon(6, 48);  // Bronze/Gold-Federwerk-Stiefel
+    // Geflügelter Stiefel ganz rechts in Zeile 47 (Spalte 15, Zeile 47), edel in Gold-Weiß eingefärbt!
+    const wingedBoot = cropFullIcon(15, 48);
+    CutSprites.gear_bts_w4_wind = wingedBoot
+      ? twoToneTint(wingedBoot, '#78350f', '#f59e0b', '#ffffff')
+      : cropFullIcon(11, 48);
+
+    // Echter Schmuck: Ringe (Zeile 26 & 50), Amulette/Halsketten (Zeile 49), Uhr/Gyroskop (Zeile 14 & 26)
+    const baseGoldRing = cropFullIcon(3, 26); // Goldener Edelstein-Ring in Zeile 26
+    CutSprites.gear_trk_w1_seed        = baseGoldRing
+      ? twoToneTint(baseGoldRing, '#064e3b', '#10b981', '#a7f3d0') // Smaragdgrüner Lebenskeim-Ring
+      : cropFullIcon(2, 50);
+    CutSprites.gear_trk_w1_heartstone  = cropFullIcon(12, 49); // Grünes Amulett des Waldkönigs (Halskette!)
+    CutSprites.gear_trk_w2_emberring   = cropFullIcon(0, 50);  // Gold-Rubin-Ring der Schatzsucher
+    CutSprites.gear_trk_w2_crownjewel  = cropFullIcon(1, 50);  // Goldener Rubin-Siegelring des Sonnenfürsten
+    CutSprites.gear_trk_w3_sapphire    = cropFullIcon(4, 26);  // Gold-Saphir-Fokusring
+    CutSprites.gear_trk_w3_oracle      = cropFullIcon(13, 49); // Blaues Kosmos-Amulett („Auge des Kosmos“)
+    CutSprites.gear_trk_w4_pocketwatch = cropFullIcon(11, 14); // Antike Taschenuhr / Chronometer (Zeile 14!)
+    CutSprites.gear_trk_w4_gyro        = cropFullIcon(5, 26);  // Silber-goldenes Kompass-/Gyroskop-Artefakt
+
+    // Tab-Basis-Icons (wenn nichts angelegt ist, z. B. bei abgelegtem Schmuck)
+    CutSprites.slot_icon_armor   = cropFullIcon(6, 39);
+    CutSprites.slot_icon_boots   = cropFullIcon(1, 47);
+    CutSprites.slot_icon_trinket = cropFullIcon(3, 26);
+
+    // Bumerangs liegen in Zeile 34 (Zeile 32 waren Zauberstäbe!)
+    const boomWood  = cropFullIcon(3, 34);
+    const boomSteel = cropFullIcon(4, 34);
+    if (boomWood)  { CutSprites.w1_boomerang = boomWood; CutSprites.item_boomerang = boomWood; }
+    if (boomSteel) { CutSprites.w4_boomerang = boomSteel; }
+  }
+}
+
 export function preloadAllAssets() {
   if (loadPromise) return loadPromise;
 
@@ -2165,6 +2509,7 @@ function buildCutSprites() {
   buildWorldBiomeSprites();
   buildWorldEnemyVariants();
   buildMerchantAndTentSprites();
+  buildV2GearAndWeaponIcons()
 }
 
 export function spriteImg(spriteKey, fallbackEmoji = '✨', cssClasses = 'w-7 h-7 inline-block object-contain') {
@@ -2182,4 +2527,12 @@ export const WORLD_GEM_META = {
 
 export function getWorldGemMeta(worldId = 1) {
   return WORLD_GEM_META[worldId] || WORLD_GEM_META[1];
+}
+
+export function gearIconHtml(itemOrId, cssClasses = 'w-7 h-7 inline-block object-contain') {
+  const isObj = itemOrId && typeof itemOrId === 'object';
+  const id = isObj ? itemOrId.id : String(itemOrId || '');
+  const key = (isObj && itemOrId.spriteKey) ? itemOrId.spriteKey : `gear_${id}`;
+  const fallback = (isObj && itemOrId.icon) ? itemOrId.icon : '⚔️';
+  return spriteImg(key, fallback, cssClasses);
 }
