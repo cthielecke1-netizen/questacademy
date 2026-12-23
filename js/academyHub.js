@@ -23,6 +23,7 @@ import {
   getActiveHeroStats,
   getDailyStreakStatus,
   unlockTrophy,
+  hasAllMedals,
   isTeacherMode
 } from './state.js';
 import {
@@ -971,6 +972,8 @@ function openV2WorldLottoChestModal() {
     const wData = playerState.worldsData[wId];
     const wPet = WORLD_CONTENT[wId]?.pet;
     const hasPet = Boolean(wData.pet);
+    const chestTrophyId = `t${wId}_chest`;
+    const hasChestTrophy = (wData.medals || []).includes(chestTrophyId);
     const canOpen = curGems >= LOTTO_CHEST_COST;
     const pityRem = Math.max(1, 5 - (wData.pityCount || 0));
 
@@ -978,11 +981,12 @@ function openV2WorldLottoChestModal() {
       const gm = getWorldGemMeta(w);
       const act = wId === w;
       const petOwned = Boolean(playerState.worldsData[w]?.pet);
+      const certOwned = (playerState.worldsData[w]?.medals || []).includes(`t${w}_chest`);
       return `
         <button data-lotto-w="${w}" class="p-2 rounded-xl border text-xs font-extrabold flex flex-col items-center gap-0.5 transition ${
           act ? `bg-slate-800 ${gm.borderClass} ${gm.textClass} shadow` : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:bg-slate-900'
         }">
-          <span>Welt ${w} ${petOwned ? '🐾' : ''}</span>
+          <span>Welt ${w} ${petOwned ? '🐾' : ''}${certOwned ? '📜' : ''}</span>
           <span class="inline-flex items-center gap-1">${spriteImg(gm.key, gm.emoji, 'w-3.5 h-3.5')}${getWorldGems(w)}</span>
         </button>
       `;
@@ -994,13 +998,32 @@ function openV2WorldLottoChestModal() {
         <div class="grid grid-cols-4 gap-1.5">${tabsHtml}</div>
         ${bannerHtml}
         <div class="p-4 rounded-2xl bg-slate-900 border border-amber-400/50 text-center space-y-3">
-          <div class="text-xs font-extrabold uppercase text-amber-300">Welt ${wId} • Begleiter-Hauptgewinn:</div>
+          <div class="text-xs font-extrabold uppercase text-amber-300">Welt ${wId} • Hauptgewinne der Goldtruhe:</div>
           <div class="flex items-center justify-center gap-3">
             ${spriteImg(wPet.id, wPet.icon, 'w-12 h-12 shrink-0')}
             <div class="text-left">
               <div class="font-extrabold text-sm text-white">${wPet.name} ${hasPet ? '<span class="text-emerald-400 text-xs">(✓ Im Besitz)</span>' : ''}</div>
               <div class="text-xs text-slate-300">${wPet.effect}</div>
               ${!hasPet ? `<div class="text-[11px] text-amber-300 font-bold mt-0.5">🐾 25 % Chance bei richtiger Antwort (in max. ${pityRem} gelösten Truhen garantiert!)</div>` : ''}
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 bg-purple-950/40 border border-purple-400/40 rounded-xl px-3 py-2 text-left">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${spriteImg('trophy_chest', '📜', 'w-7 h-7 shrink-0')}
+              <div class="min-w-0">
+                <div class="font-extrabold text-xs text-purple-200 truncate">
+                  Sammler-Urkunde: Glücks-Gelehrter
+                  ${hasChestTrophy ? '<span class="text-emerald-400 ml-1">(✓ Erhalten)</span>' : ''}
+                </div>
+                <div class="text-[11px] text-slate-300">
+                  ${hasChestTrophy
+                    ? `Medaille für Welt ${wId} ist bereits in deiner Galerie!`
+                    : hasPet
+                    ? `📜 25 % Chance bei richtiger Antwort (in max. ${pityRem} gelösten Truhen garantiert!)`
+                    : '📜 25 % Chance bei richtiger Antwort (+ 5er-Garantie nach dem Begleiter)'}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1038,7 +1061,7 @@ function openV2WorldLottoChestModal() {
     const pool = WORLD_CONTENT[wId]?.questions || [];
     const qObj = pool[Math.floor(Math.random() * pool.length)] || pool[0];
     if (!qObj) {
-      resolveLottoQuizOutcome(wId, true, { explanation: '' });
+      resolveLottoQuizOutcome(wId, true);
       return;
     }
 
@@ -1168,10 +1191,12 @@ function openV2WorldLottoChestModal() {
     const wData = playerState.worldsData[wId];
     const wPet = WORLD_CONTENT[wId]?.pet;
     const hasPet = Boolean(wData.pet);
+    const chestTrophyId = `t${wId}_chest`;
+    const hasChestTrophy = (wData.medals || []).includes(chestTrophyId);
     let anim;
 
     if (!isCorrect) {
-      // TROSTPREIS BEI FALSCHER ANTWORT (mit 20% Chance auf Schriftrolle, sonst ein freier Trank; falls alle Taschen voll -> +15 Edelsteine!)
+      // TROSTPREIS BEI FALSCHER ANTWORT (mit 22% Chance auf Schriftrolle, sonst ein freier Trank; falls alle Taschen voll -> +15 Edelsteine!)
       const wantScrollFirst = Math.random() < 0.22;
       const order = wantScrollFirst
         ? ['potion_scroll', 'potion_heal', 'potion_mana', 'potion_shield', 'potion_hourglass']
@@ -1201,9 +1226,11 @@ function openV2WorldLottoChestModal() {
         };
       }
     } else {
-      // RICHTIGE ANTWORT -> VOLLE GOLDTRUHEN-CHANCE (25% Haustier / 5er-Pity)
+      // RICHTIGE ANTWORT -> VOLLE GOLDTRUHEN-CHANCE (25% Haustier & 25% Sammler-Urkunde, jeweils mit 5er-Pity!)
       wData.pityCount = (wData.pityCount || 0) + 1;
       const winPet = !hasPet && (wData.pityCount >= 5 || Math.random() < 0.25);
+      // Wenn das Pet schon im Besitz ist, greift die 5er-Pity-Garantie direkt für die fehlende Sammler-Urkunde!
+      const winChestTrophy = !winPet && !hasChestTrophy && ((hasPet && wData.pityCount >= 5) || Math.random() < 0.25);
 
       if (winPet) {
         wData.pet = wPet.id;
@@ -1215,6 +1242,24 @@ function openV2WorldLottoChestModal() {
           itemHtml: spriteImg(wPet.id, wPet.icon, 'w-16 h-16'),
           title: `${wPet.name} freigeschaltet!`,
           subtitle: `${wPet.effect} (Im Ankleidezimmer ausrüstbar!)`,
+          isJackpot: true
+        };
+      } else if (winChestTrophy) {
+        wData.pityCount = 0;
+        const unlocked = unlockTrophy(wId, 'chest');
+        const tDef = unlocked.find(t => t.code === 'chest') || unlocked[0] || {
+          name: 'Glücks-Gelehrter',
+          desc: `Geheime Sammler-Urkunde aus Welt ${wId} erhalten!`
+        };
+        const masterBonusText = hasAllMedals(wId)
+          ? ` 🏆 ALLE 10 TROPHÄEN KOMPLETT: Ab sofort doppelte ${gemMeta.name} in Welt ${wId}!`
+          : '';
+        anim = {
+          tier: 'gold',
+          badge: `📜 SELTENE AUSZEICHNUNG (WELT ${wId})!`,
+          itemHtml: spriteImg('trophy_chest', '📜', 'w-14 h-14'),
+          title: `${tDef.name} freigeschaltet!`,
+          subtitle: `${tDef.desc}${masterBonusText}`,
           isJackpot: true
         };
       } else if (canCarryMorePotion('potion_scroll', 1) && Math.random() < 0.5) {

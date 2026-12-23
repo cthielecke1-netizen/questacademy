@@ -53,7 +53,7 @@ import {
   teacherDungeonInstantWin,
   getDungeonInventorySnapshot,
   SoundFX
-} from './dungeon.js?v=22';
+} from './dungeon.js?v=212';
 import { openInventoryModal, closeInventoryModal } from './inventoryV2.js';
 import {
   startAcademyHub,
@@ -73,7 +73,7 @@ import { startOverworldScreen, stopOverworldScreen } from './overworldV2.js';
 import { openDailyAndWeeklyChestModal, isAnyDailyOrWeeklyReady } from './dailyChestV2.js';
 import { startStoryAndTutorialFlow } from './storyTutorialV2.js';
 
-export const GAME_VERSION = '2.1';
+export const GAME_VERSION = '2.1.2';
 export const GAME_COPYRIGHT = '© 2026 Questakademie • c.t.teaching';
 
 // Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
