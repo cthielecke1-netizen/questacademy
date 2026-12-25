@@ -21,6 +21,7 @@ import { preloadAllAssets, CutSprites, spriteImg } from './sprites.js';
 import { drawPaperDollHero, drawHeroFootAura } from './paperDoll.js';
 import { SoundFX } from './dungeon.js?v=21';
 import { MusicEngine } from './music.js';
+import { withLoadingScreen } from './loadingScreen.js';
 
 const CW = 416;
 const CH = 416;
@@ -716,7 +717,10 @@ function drawStormRainOverlay(ctx, W, H, tick) {
 /* ================= HAUPT-ABLAUF: PROLOG -> BIBLIOTHEK -> LEVEL 0 ================= */
 export async function startStoryAndTutorialFlow({ onComplete = null, isReplay = false } = {}) {
   closeStoryTutorialOverlay();
-  await Promise.all([preloadAllAssets(), preloadQuestlordAndStoryAssets()]);
+  await withLoadingScreen(
+    () => Promise.all([preloadAllAssets(), preloadQuestlordAndStoryAssets()]),
+    { title: 'CHRONIK VON QUESTLAND …', subtitle: 'Pergamente & Gewitterhof werden geladen …', icon: '📜', delayMs: 120 }
+  );
 
   const root = document.createElement('div');
   root.id = 'v2-story-tutorial-overlay';
@@ -1305,19 +1309,19 @@ export async function startStoryAndTutorialFlow({ onComplete = null, isReplay = 
           slotEl.innerHTML = `
             <button id="btn-l0-select-boomerang" type="button" class="p-2 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
               L0.boomerangSelected
-                ? 'bg-emerald-950/80 border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.35)]'
-                : 'bg-amber-950/60 border-amber-400 animate-pulse'
+                ? 'bg-amber-500/25 border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
+                : 'bg-emerald-950/60 border-emerald-400 animate-pulse'
             }">
-              <div class="flex items-center gap-2.5">
-                <span class="text-xl">🪃</span>
-                <div class="leading-tight">
-                  <div class="text-xs font-extrabold ${L0.boomerangSelected ? 'text-emerald-200' : 'text-amber-200'}">Sturm-Bumerang</div>
-                  <div class="text-[10px] text-slate-300">vs. Welt-1-Wächter</div>
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-xl shrink-0">🪃</span>
+                <div class="leading-tight min-w-0">
+                  <div class="text-xs font-extrabold text-white truncate">Sturm-Bumerang</div>
+                  <div class="text-[10px] truncate ${L0.boomerangSelected ? 'text-amber-300 font-bold' : 'text-slate-300'}">
+                    ${L0.boomerangSelected ? '✓ Aktiv • vs. Welt-1-Wächter' : 'vs. Welt-1-Wächter'}
+                  </div>
                 </div>
               </div>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-slate-900 ${L0.boomerangSelected ? 'text-emerald-300' : 'text-amber-300'}">
-                ${L0.boomerangSelected ? '✓ Aktiv' : 'Wählen!'}
-              </span>
+              ${!L0.boomerangSelected ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-slate-900 text-amber-300 shrink-0">Wählen!</span>` : ''}
             </button>
           `;
           document.getElementById('btn-l0-select-boomerang').onclick = () => {
@@ -1503,17 +1507,19 @@ export async function startStoryAndTutorialFlow({ onComplete = null, isReplay = 
               stopTimer();
               SoundFX.correct();
               box.innerHTML = `
-                <div class="my-auto text-center space-y-3 p-3">
-                  <div class="text-3xl">⚡</div>
-                  <div class="font-extrabold text-sm text-emerald-300">VOLLTREFFER!</div>
-                  <div class="text-xs text-slate-200 bg-slate-900 border border-emerald-500/40 rounded-xl p-3 text-left">
-                    📘 <b>Merksatz:</b><br/>${qObj.explanation}
-                  </div>
-                  <button id="btn-l0-quiz-ok" type="button" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs">
-                    Weiter ▶
+                <div class="space-y-2.5 p-1">
+                  <button id="btn-l0-quiz-ok" type="button"
+                    class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base border-2 border-white shadow-[0_0_20px_rgba(52,211,153,0.85)] animate-pulse flex items-center justify-center gap-2 cursor-pointer">
+                    <span>✅</span><span>RICHTIG! WEITER ZUM SPIEL ▶</span>
                   </button>
+                  <p class="text-xs font-bold text-slate-300 leading-snug bg-slate-900/80 p-2 rounded-lg border border-slate-800">${qObj.q}</p>
+                  <div class="text-xs text-emerald-100 bg-emerald-950/75 border-2 border-emerald-400/70 rounded-xl p-3 text-left">
+                    <div class="font-extrabold text-emerald-300 mb-1">⚡ VOLLTREFFER!</div>
+                    📘 <b>Merksatz:</b> ${qObj.explanation}
+                  </div>
                 </div>
               `;
+              box.scrollTop = 0;
               box.querySelector('#btn-l0-quiz-ok').onclick = () => {
                 box.classList.add('hidden');
                 L0.quizOpen = false;

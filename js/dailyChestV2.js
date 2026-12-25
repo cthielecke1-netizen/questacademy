@@ -351,8 +351,7 @@ export function openDailyAndWeeklyChestModal({ onStateChanged = null } = {}) {
       };
     }
   }
-
-  /* ================= TÄGLICHE PHYSIK-FRAGE (MIT 5s LESESCHUTZ) ================= */
+/* ================= TÄGLICHE PHYSIK-FRAGE (MIT 5s LESESCHUTZ) ================= */
   function renderDailyQuizView() {
     clearDailyTimers();
     const { worldId, worldTitle, qObj } = pickRandomDailyQuestion();
@@ -370,7 +369,7 @@ export function openDailyAndWeeklyChestModal({ onStateChanged = null } = {}) {
     `).join('');
 
     overlay.innerHTML = `
-      <div class="w-full max-w-xl max-h-[92dvh] overflow-y-auto retro-box bg-slate-900/98 p-4 sm:p-6 space-y-4 shadow-2xl">
+      <div id="daily-quiz-scroll-box" class="w-full max-w-xl max-h-[92dvh] overflow-y-auto retro-box bg-slate-900/98 p-4 sm:p-6 space-y-4 shadow-2xl">
         <div class="flex items-center justify-between gap-2 border-b border-slate-700 pb-3">
           <div>
             <span class="text-[10px] font-pixel uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">📅 TÄGLICHE PHYSIK-ÜBUNG</span>
@@ -380,6 +379,8 @@ export function openDailyAndWeeklyChestModal({ onStateChanged = null } = {}) {
             Zurück
           </button>
         </div>
+
+        <button id="btn-daily-continue" type="button" class="hidden w-full py-3.5 px-5 rounded-xl font-extrabold text-sm sm:text-base tracking-wide shadow-lg"></button>
 
         <div class="bg-[#151926] border-2 border-slate-700 rounded-xl p-3.5">
           <p class="text-sm sm:text-base font-bold text-white leading-relaxed">${qObj.q}</p>
@@ -393,10 +394,6 @@ export function openDailyAndWeeklyChestModal({ onStateChanged = null } = {}) {
         </div>
 
         <div id="daily-feedback-box" class="hidden rounded-xl p-3.5 border-2 text-xs sm:text-sm space-y-1"></div>
-
-        <button id="btn-daily-continue" type="button" class="hidden w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm">
-          🎁 Tages-Truhe jetzt öffnen!
-        </button>
       </div>
     `;
 
@@ -446,7 +443,9 @@ export function openDailyAndWeeklyChestModal({ onStateChanged = null } = {}) {
             <div>${qObj.explanation || ''}</div>
           `;
           fb.classList.remove('hidden');
-          contBtn.textContent = '🎁 Tages-Truhe jetzt öffnen!';
+
+          contBtn.className = 'w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-white shadow-[0_0_22px_rgba(52,211,153,0.85)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+          contBtn.innerHTML = '<span>🎁</span><span>RICHTIG! TAGES-TRUHE ÖFFNEN ▶</span>';
           contBtn.classList.remove('hidden');
           contBtn.onclick = () => grantDailyChestReward(worldId, gemMeta);
         } else {
@@ -460,10 +459,15 @@ export function openDailyAndWeeklyChestModal({ onStateChanged = null } = {}) {
             <div class="text-amber-300 font-bold pt-1">💡 Deine Tages-Chance bleibt erhalten! Nach 15s Abkühlzeit kannst du es mit einer neuen Frage erneut probieren.</div>
           `;
           fb.classList.remove('hidden');
-          contBtn.textContent = '↩️ Zurück zur Übersicht (15s Abkühlzeit)';
+
+          contBtn.className = 'w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.7)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+          contBtn.innerHTML = '<span>↩️</span><span>ZURÜCK ZUR ÜBERSICHT (15s ABKÜHLZEIT) ▶</span>';
           contBtn.classList.remove('hidden');
           contBtn.onclick = () => renderOverview();
         }
+
+        const scrollBox = document.getElementById('daily-quiz-scroll-box');
+        if (scrollBox) scrollBox.scrollTop = 0;
       };
     });
   }

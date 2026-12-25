@@ -1,7 +1,7 @@
 // js/app.js
 import { renderWardrobeScreen, stopWardrobePreview, enforceValidOutfit, TITLE_CATALOG } from './wardrobe.js';
 import { preloadAllAssets, spriteImg, CutSprites, getWorldGemMeta, gearIconHtml } from './sprites.js';
-import { WORLD_CONTENT } from './catalog.js';
+import { WORLD_CONTENT, getWorldTrophies } from './catalog.js';
 import {
   ensureDemoClassIfEmpty,
   authenticateStudent,
@@ -34,14 +34,16 @@ import {
   activeGrade,
   switchGradeCampaign,
   getProfileProgressSummary,
-  unlockTrophy, getWorldGems, addWorldGems, getDiamonds, awardDiamonds,
-  unlockGear, equipGearItem, collectSacredBook
+  unlockTrophy,
+  hasAllMedals,
+  getWorldGems,
+  addWorldGems,
+  getDiamonds,
+  awardDiamonds,
+  unlockGear,
+  equipGearItem,
+  collectSacredBook
 } from './state.js';
-import {
-  renderInventoryModal,
-  renderGalleryModal,
-  openShopModal
-} from './shop.js';
 import {
   startDungeonRun,
   stopDungeonRun,
@@ -53,7 +55,7 @@ import {
   teacherDungeonInstantWin,
   getDungeonInventorySnapshot,
   SoundFX
-} from './dungeon.js?v=212';
+} from './dungeon.js?v=23';
 import { openInventoryModal, closeInventoryModal } from './inventoryV2.js';
 import {
   startAcademyHub,
@@ -72,8 +74,9 @@ import { playChestOpeningAnimation } from './chestAnim.js';
 import { startOverworldScreen, stopOverworldScreen } from './overworldV2.js';
 import { openDailyAndWeeklyChestModal, isAnyDailyOrWeeklyReady } from './dailyChestV2.js';
 import { startStoryAndTutorialFlow } from './storyTutorialV2.js';
+import { withLoadingScreen } from './loadingScreen.js';
 
-export const GAME_VERSION = '2.1.2';
+export const GAME_VERSION = '2.3';
 export const GAME_COPYRIGHT = '© 2026 Questakademie • c.t.teaching';
 
 // Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
@@ -1001,6 +1004,74 @@ function launchSublevel(worldId, subConfig) {
   });
 }
 
+export function renderGalleryModal(worldId) {
+  const wData = playerState.worldsData[worldId];
+  const content = WORLD_CONTENT[worldId];
+  const trophies = getWorldTrophies(worldId);
+  const gemMeta = getWorldGemMeta(worldId);
+
+  if (wData.pet) unlockTrophy(worldId, 'pet');
+
+  const validOwned = trophies.filter(t => (wData.medals || []).includes(t.id));
+  const allCollected = hasAllMedals(worldId);
+
+  const listHtml = trophies.map((t, idx) => {
+    const owned = (wData.medals || []).includes(t.id);
+    const isMaster = t.code === 'master';
+    const spriteKey = t.code === 'pet' ? content.pet.id : t.sprite;
+
+    return `
+      <div class="p-2.5 rounded-xl border flex items-center gap-3 transition ${
+        owned
+          ? (isMaster ? 'bg-amber-500/20 border-amber-400 shadow' : 'bg-purple-950/45 border-purple-500/50')
+          : 'bg-slate-900/60 border-slate-800 opacity-60'
+      }">
+        <div class="w-10 h-10 rounded-lg bg-slate-950/80 border ${owned ? 'border-amber-400/50' : 'border-slate-700'} flex items-center justify-center shrink-0">
+          ${owned ? spriteImg(spriteKey, t.icon, 'w-7 h-7') : `<span class="opacity-25 grayscale">${spriteImg(spriteKey, '🔒', 'w-6 h-6')}</span>`}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-xs sm:text-sm truncate ${owned ? (isMaster ? 'text-amber-300' : 'text-purple-200') : 'text-slate-400'}">
+              ${idx + 1}. ${t.name}
+            </span>
+            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+              owned ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-500'
+            }">
+              ${owned ? '✓ Erhalten' : 'Offen'}
+            </span>
+          </div>
+          <div class="text-[11px] text-slate-300 mt-0.5 leading-snug">${t.desc}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="space-y-3 max-h-[75vh] overflow-y-auto pr-1">
+      <div class="p-3.5 rounded-xl border text-center ${
+        allCollected
+          ? 'bg-gradient-to-br from-amber-600/30 to-yellow-900/30 border-amber-400'
+          : 'bg-slate-900/90 border-slate-700'
+      }">
+        <div class="flex items-center justify-center gap-2">
+          ${spriteImg('trophy_master', '🏆', 'w-8 h-8')}
+          <span class="font-extrabold text-sm ${allCollected ? 'text-amber-300' : 'text-white'}">
+            ${content.masterTrophy.name}: ${validOwned.length} / 10 Trophäen
+          </span>
+        </div>
+        <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden my-2">
+          <div class="bg-amber-400 h-full transition-all" style="width:${(validOwned.length / 10) * 100}%"></div>
+        </div>
+        <div class="text-xs ${allCollected ? 'text-emerald-300 font-bold' : 'text-slate-400'}">
+          ${allCollected ? `🔥 AKTIV: Du erhältst ab sofort DOPPELTE ${gemMeta.name.toUpperCase()} in Welt ${worldId}!` : `Sammle alle 10 Trophäen für: Doppelte ${gemMeta.name} in Welt ${worldId}!`}
+        </div>
+      </div>
+
+      <div class="space-y-2">${listHtml}</div>
+    </div>
+  `;
+}
+
 function openModal(title, htmlContent) {
   pauseAcademyHub(true);
   document.getElementById('modal-title').textContent = title;
@@ -1181,11 +1252,11 @@ document.getElementById('btn-teacher-tools').onclick = () => {
     closeModal();
   };
 
-  document.getElementById('cheat-world-items').onclick = () => {
+ document.getElementById('cheat-world-items').onclick = () => {
     teacherUnlockWorldItems(wId);
     updateUI();
     closeModal();
-    openModal(`🐾 Welt ${wId} komplett freigeschaltet!`, renderInventoryModal(wId));
+    openModal(`🐾 Welt ${wId} komplett freigeschaltet!`, renderGalleryModal(wId));
   };
 
   document.getElementById('cheat-all-100').onclick = () => {
@@ -1386,20 +1457,19 @@ document.querySelectorAll('#screen-teacher .btn-back').forEach(btn => {
   };
 });
 
-document.getElementById('btn-level-inventory').onclick = () => {
-  const wId = playerState.activeWorldId;
-  openModal(`🎒 Level-Inventar (Welt ${wId})`, renderInventoryModal(wId));
-};
+const btnLvlInv = document.getElementById('btn-level-inventory');
+if (btnLvlInv) btnLvlInv.onclick = () => triggerGlobalInventory();
 
-document.getElementById('btn-level-shop').onclick = () => {
-  const wId = playerState.activeWorldId;
-  openShopModal(wId, openModal, updateUI);
-};
+const btnLvlShop = document.getElementById('btn-level-shop');
+if (btnLvlShop) btnLvlShop.onclick = () => showScreen('screen-academy-hub');
 
-document.getElementById('btn-level-gallery').onclick = () => {
-  const wId = playerState.activeWorldId;
-  openModal(`🏅 Medaillen-Galerie (Welt ${wId})`, renderGalleryModal(wId));
-};
+const btnLvlGal = document.getElementById('btn-level-gallery');
+if (btnLvlGal) {
+  btnLvlGal.onclick = () => {
+    const wId = playerState.activeWorldId || 1;
+    openModal(`🏅 Medaillen-Galerie (Welt ${wId})`, renderGalleryModal(wId));
+  };
+}
 
 initTeacherDashboard(openModal);
 
@@ -1422,9 +1492,33 @@ if (qrToken) {
   }
 }
 
-preloadAllAssets().then(() => updateUI());
+await withLoadingScreen(
+  async (updateProg) => {
+    await Promise.all([
+      setSceneBackground('start'),
+      preloadAllAssets(({ loaded, total, percent, phase }) => {
+        updateProg({
+          percent,
+          detail: phase === 'build'
+            ? '16-Bit-Sprites werden zusammengesetzt …'
+            : `Grafiken geladen: ${loaded} / ${total}`,
+          subtitle: phase === 'build'
+            ? 'Fast geschafft – Pixel-Welten erwachen!'
+            : 'Helden, Begleiter & Artefakte werden geladen …'
+        });
+      })
+    ]);
+    updateUI();
+  },
+  {
+    title: 'QUESTAKADEMIE LÄDT …',
+    subtitle: 'Helden, Begleiter & Artefakte werden geladen …',
+    icon: '🏰',
+    delayMs: 0,
+    initialPercent: 4
+  }
+);
 
-setSceneBackground('start');
 const verBadge = document.getElementById('start-version-badge');
 if (verBadge) verBadge.textContent = `v${GAME_VERSION}`;
 const verFoot = document.getElementById('start-version-footer');

@@ -43,6 +43,7 @@ import {
   playEndingChronicle
 } from './storyTutorialV2.js';
 import { startFinalBossEncounter } from './finalBossesV2.js';
+import { withLoadingScreen } from './loadingScreen.js';
 
 const TILE = 32;
 const GRID = 13; // 416 x 416 px
@@ -345,12 +346,20 @@ export function syncHubCompanionAndStats() {
 export async function startAcademyHub(roomId = null, callbacks = {}) {
   hubCallbacks = { ...hubCallbacks, ...callbacks };
   buildHubMountIfNeeded();
-  await Promise.all([
-    preloadAllAssets(),
-    preloadChestGifs(),
-    preloadHubRoomImages(),
-    preloadQuestlordAndStoryAssets()
-  ]);
+  await withLoadingScreen(
+    () => Promise.all([
+      preloadAllAssets(),
+      preloadChestGifs(),
+      preloadHubRoomImages(),
+      preloadQuestlordAndStoryAssets()
+    ]),
+    {
+      title: 'TOR DER AKADEMIE ÖFFNET SICH …',
+      subtitle: 'Hallen, Bibliothek & Marktplatz werden geladen …',
+      icon: '🏛️',
+      delayMs: 140
+    }
+  );
 
   // Falls ein alter Spielstand noch 'boss_end' oder 'boss_secret' gespeichert hatte -> direkt in die Bibliothek setzen!
   const candidate = roomId || playerState.lastHubRoom;
@@ -529,23 +538,38 @@ function interactInHub() {
     const books = getSacredBooksCount();
     const secretReady = isSecretBossUnlocked();
     hubCallbacks.openModal?.(
-      '🧙‍♀️ Oberbibliothekarin Aurelia',
-      `<div class="space-y-3 text-xs leading-relaxed text-slate-200">
-        <p>„Willkommen in der großen Bibliothek, <b>${playerState.username || 'Questen'}</b>!“</p>
-        <p>„Auf den vier Steinsockeln vor mir ruhten einst die <b>vier Heiligen Bücher</b>. Sobald du sie aus den vier Welten zurückerobert hast, aktiviert sich das <b>violette Runenportal hier links</b> zum Kampf gegen <b>Questlord</b>!“</p>
-        <div class="bg-slate-900 border border-amber-400/50 rounded-xl p-3 space-y-1">
-          <div class="font-extrabold text-amber-300">📚 Geborgene Heilige Bücher: ${books} / 4</div>
-          <div class="text-slate-300">
-            ${books < 4
-              ? 'Reise über den <b>Marktplatz im Süden</b> hinaus zu den 4 Welten und besiege ihre Dungeon-Bosse!'
-              : '⚡ Alle 4 Bücher leuchten wieder auf ihren Sockeln! Tritt links in den <b>violetten Runenkreis</b>, um Questlord herauszufordern!'}
-          </div>
+      `🔐 Goldtruhen-Prüfung (Welt ${wId} • -${LOTTO_CHEST_COST} ${gemMeta.name})`,
+      `<div id="lotto-quiz-scroll-wrap" class="space-y-3">
+        <div class="flex items-center justify-between bg-slate-950/90 px-3 py-2 rounded-xl border ${gemMeta.borderClass} text-xs">
+          <span class="text-amber-300 font-bold">🧰 Einsatz bezahlt – knacke das Schloss!</span>
+          <span class="inline-flex items-center gap-1 font-extrabold ${gemMeta.textClass}">
+            ${spriteImg(gemMeta.key, gemMeta.emoji, 'w-3.5 h-3.5')} ${getWorldGems(wId)}
+          </span>
         </div>
-        <p class="text-[11px] text-slate-400">
-          ${secretReady
-            ? '🔥 <b>Das rote Steinportal rechts ist erwacht!</b> Der Weg zum allerletzten Gegner steht offen!'
-            : '🪨 <i>Der dunkelrote Steinring rechts im Boden ist kalt und erloschen. Es heißt, er erwacht erst, wenn Questlord besiegt ist und alle 100 Sterne vereint sind …</i>'}
-        </p>
+
+        <button id="btn-lotto-open-reward" type="button" class="hidden w-full py-3.5 px-5 rounded-xl font-extrabold text-sm sm:text-base tracking-wide shadow-lg"></button>
+
+        <div class="bg-[#151926] border-2 border-slate-700 rounded-xl p-3 font-bold text-xs sm:text-sm text-white leading-relaxed">
+          ${qObj.q}
+        </div>
+
+        <div id="lotto-opts-wrap" class="space-y-2">${optsHtml}</div>
+
+        <div id="lotto-read-notice" class="bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-xl px-3 py-2 text-xs font-bold flex items-center justify-between">
+          <span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span>
+          <span id="lotto-read-sec" class="font-mono text-amber-300">${READ_SEC}s</span>
+        </div>
+
+        ${qObj.hint ? `
+          <div id="lotto-hint-box" class="hidden bg-sky-950/80 border border-sky-400/50 text-sky-200 p-2.5 rounded-xl text-xs">
+            💡 <b>Denkanstoß:</b> ${qObj.hint}
+          </div>
+          <button id="btn-lotto-hint" type="button" class="text-xs text-sky-400 hover:text-sky-300 underline font-semibold">
+            💡 Kleinen Denkanstoß anzeigen
+          </button>
+        ` : ''}
+
+        <div id="lotto-feedback-box" class="hidden rounded-xl p-3 border-2 text-xs space-y-1"></div>
       </div>`
     );
     return;
@@ -953,7 +977,7 @@ function openV2PotionShopModal() {
 
 /* ================= RAUM 8B: DIE 4 WELT-LOTTOTRUHEN (MIT PFLICHT-FRAGE & TROSTPREIS) ================= */
 let activeLottoWorld = 1;
-const LOTTO_CHEST_COST = 50;
+const LOTTO_CHEST_COST = 100;
 let lottoReadTimer = null;
 
 function clearLottoReadTimer() {
@@ -1085,7 +1109,9 @@ function openV2WorldLottoChestModal() {
 
     hubCallbacks.openModal?.(
       `🔐 Goldtruhen-Prüfung (Welt ${wId} • -${LOTTO_CHEST_COST} ${gemMeta.name})`,
-      `<div class="space-y-3">
+      `<div id="lotto-quiz-scroll-wrap" class="space-y-3">
+        <button id="btn-lotto-open-reward" type="button" class="hidden w-full py-3.5 px-5 rounded-xl font-extrabold text-sm sm:text-base tracking-wide shadow-lg"></button>
+
         <div class="flex items-center justify-between bg-slate-950/90 px-3 py-2 rounded-xl border ${gemMeta.borderClass} text-xs">
           <span class="text-amber-300 font-bold">🧰 Einsatz bezahlt – knacke das Schloss!</span>
           <span class="inline-flex items-center gap-1 font-extrabold ${gemMeta.textClass}">
@@ -1114,7 +1140,6 @@ function openV2WorldLottoChestModal() {
         ` : ''}
 
         <div id="lotto-feedback-box" class="hidden rounded-xl p-3 border-2 text-xs space-y-1"></div>
-        <button id="btn-lotto-open-reward" type="button" class="hidden w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg"></button>
       </div>`
     );
 
@@ -1179,8 +1204,21 @@ function openV2WorldLottoChestModal() {
         `;
         fb.classList.remove('hidden');
 
-        nextBtn.textContent = isCorrect ? '🌟 Goldtruhe jetzt öffnen!' : '🎁 Trostpreis einsammeln ▶';
+        nextBtn.className = isCorrect
+          ? 'w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-white shadow-[0_0_22px_rgba(52,211,153,0.85)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition'
+          : 'w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.7)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+        nextBtn.innerHTML = isCorrect
+          ? '<span>🌟</span><span>RICHTIG! GOLDTRUHE ÖFFNEN ▶</span>'
+          : '<span>🎁</span><span>TROSTPREIS EINSAMMELN ▶</span>';
         nextBtn.classList.remove('hidden');
+
+        // Scrollt das Modal auf dem Smartphone direkt nach oben zum blinkenden Button
+        let el = document.getElementById('lotto-quiz-scroll-wrap');
+        while (el && el !== document.body) {
+          if (el.scrollTop > 0) el.scrollTop = 0;
+          el = el.parentElement;
+        }
+
         nextBtn.onclick = () => resolveLottoQuizOutcome(wId, isCorrect);
       };
     });
@@ -1196,7 +1234,6 @@ function openV2WorldLottoChestModal() {
     let anim;
 
     if (!isCorrect) {
-      // TROSTPREIS BEI FALSCHER ANTWORT (mit 22% Chance auf Schriftrolle, sonst ein freier Trank; falls alle Taschen voll -> +15 Edelsteine!)
       const wantScrollFirst = Math.random() < 0.22;
       const order = wantScrollFirst
         ? ['potion_scroll', 'potion_heal', 'potion_mana', 'potion_shield', 'potion_hourglass']
@@ -1226,10 +1263,8 @@ function openV2WorldLottoChestModal() {
         };
       }
     } else {
-      // RICHTIGE ANTWORT -> VOLLE GOLDTRUHEN-CHANCE (25% Haustier & 25% Sammler-Urkunde, jeweils mit 5er-Pity!)
       wData.pityCount = (wData.pityCount || 0) + 1;
       const winPet = !hasPet && (wData.pityCount >= 5 || Math.random() < 0.25);
-      // Wenn das Pet schon im Besitz ist, greift die 5er-Pity-Garantie direkt für die fehlende Sammler-Urkunde!
       const winChestTrophy = !winPet && !hasChestTrophy && ((hasPet && wData.pityCount >= 5) || Math.random() < 0.25);
 
       if (winPet) {
@@ -1286,7 +1321,7 @@ function openV2WorldLottoChestModal() {
             subtitle: 'Starker Vorrat für deine nächste Expedition!'
           };
         } else {
-          addWorldGems(wId, 10); // Extra +10 (= +45 Edelsteine gesamt), falls alle Taschen voll sind!
+          addWorldGems(wId, 10);
           anim = {
             tier: 'gold',
             badge: '💎 EDELSTEIN-SCHATZ (TASCHEN VOLL)',

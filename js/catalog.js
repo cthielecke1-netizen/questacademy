@@ -21,14 +21,14 @@ export const POTION_CATALOG = [
     id: 'potion_mana',
     name: 'Manatrank',
     icon: '🔷',
-    price: 7,
+    price: 5,
     effect: 'Füllt im Level +2 Mana auf – sichert dir nach Tipps den Volles-Mana-Stern!'
   },
   {
     id: 'potion_shield',
     name: 'Schutz-Elixier',
     icon: '🛡️',
-    price: 12,
+    price: 5,
     effect: 'Blockt im Level automatisch 1x den Herzverlust bei einem Fehler oder Konter!'
   },
   {
@@ -42,7 +42,7 @@ export const POTION_CATALOG = [
     id: 'potion_scroll',
     name: 'Schriftrolle der Weisheit',
     icon: '📜',
-    price: 35,
+    price: 20,
     effect: 'Seltener Joker (max. 1x pro Unterlevel): Löst eine Frage sofort richtig inkl. Merksatz – ohne Mana-Verlust!'
   }
 ];

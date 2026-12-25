@@ -28,6 +28,7 @@ import {
   drawFireInquisitorBoss,
   playEndingChronicle
 } from './storyTutorialV2.js';
+import { withLoadingScreen } from './loadingScreen.js';
 
 const AW = 416;
 const AH = 416;
@@ -155,11 +156,10 @@ function isWalkableInBossArena(x, y, lootChest = null) {
  */
 export async function startFinalBossEncounter(bossType = 'questlord', { onExitToHub = null } = {}) {
   closeFinalBossOverlay();
-  await Promise.all([
-    preloadAllAssets(),
-    preloadQuestlordAndStoryAssets(),
-    preloadFinalBossArenas()
-  ]);
+  await withLoadingScreen(
+    () => Promise.all([preloadAllAssets(), preloadQuestlordAndStoryAssets(), preloadFinalBossArenas()]),
+    { title: 'DAS SIEGEL ÖFFNET SICH …', subtitle: 'Sanktuarium des Endbosses wird geladen …', icon: '⚡', delayMs: 120 }
+  );
 
   const isParadox = bossType === 'paradoxon';
   const heroStats = getActiveHeroStats();
@@ -534,6 +534,8 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
           <div id="fb-q-bar" class="bg-amber-400 h-full transition-all duration-150" style="width:100%"></div>
         </div>
 
+        <button id="btn-fb-q-next" type="button" class="hidden w-full py-3 px-4 rounded-xl font-extrabold text-xs sm:text-sm tracking-wide shadow-lg"></button>
+
         <p class="text-xs sm:text-sm font-bold text-white leading-snug bg-slate-900 p-2.5 rounded-xl border border-slate-700">${qObj.q}</p>
 
         <div id="fb-q-hint" class="hidden text-xs bg-sky-950/85 border border-sky-400/60 text-sky-200 p-2 rounded-lg"></div>
@@ -550,7 +552,7 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
         <div id="fb-q-feedback" class="hidden rounded-xl p-2.5 border text-xs"></div>
       </div>
 
-      <div class="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 mt-2">
+      <div id="fb-q-footer" class="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 mt-2">
         <div class="flex items-center gap-1.5">
           <button id="btn-fb-q-mana" type="button" ${BS.mana <= 0 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold text-xs">
             🔮 50:50 (-1 💧)
@@ -561,9 +563,6 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
             </button>
           ` : ''}
         </div>
-        <button id="btn-fb-q-next" type="button" class="hidden px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs">
-          Weiter ▶
-        </button>
       </div>
     `;
 
@@ -582,8 +581,7 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
 
       const fb = document.getElementById('fb-q-feedback');
       const nextBtn = document.getElementById('btn-fb-q-next');
-      document.getElementById('btn-fb-q-mana')?.classList.add('hidden');
-      document.getElementById('btn-fb-q-scroll')?.classList.add('hidden');
+      document.getElementById('fb-q-footer')?.classList.add('hidden');
 
       if (isRight) {
         SoundFX.correct();
@@ -592,7 +590,13 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
         fb.className = 'rounded-xl p-2.5 border bg-emerald-950/85 border-emerald-400 text-emerald-100 text-xs';
         fb.innerHTML = `<b>⚡ SIEGEL ${BS.phase} GEBROCHEN!</b> ${qObj.explanation || ''}`;
         fb.classList.remove('hidden');
+
+        nextBtn.className = 'w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400 hover:brightness-110 text-slate-950 font-extrabold text-xs sm:text-sm tracking-wide border-2 border-white shadow-[0_0_20px_rgba(52,211,153,0.85)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+        nextBtn.innerHTML = BS.phase >= BS.totalPhases
+          ? '<span>🏆</span><span>LETZTES SIEGEL GEBROCHEN! WEITER ▶</span>'
+          : `<span>⚡</span><span>SIEGEL ${BS.phase} GEBROCHEN! WEITERKÄMPFEN ▶</span>`;
         nextBtn.classList.remove('hidden');
+        qBox.scrollTop = 0;
         nextBtn.onclick = () => {
           qBox.classList.add('hidden');
           advancePhaseAfterCorrect();
@@ -607,7 +611,11 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
         fb.className = 'rounded-xl p-2.5 border bg-rose-950/85 border-rose-400 text-rose-100 text-xs';
         fb.innerHTML = `<b>${timeout ? '⏰ ZEIT ABGELAUFEN!' : '💥 GEGENZAUBER ERWISCHT DICH!'}</b> ${qObj.explanation || ''}`;
         fb.classList.remove('hidden');
+
+        nextBtn.className = 'w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-xs sm:text-sm tracking-wide border-2 border-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.7)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+        nextBtn.innerHTML = '<span>⚔️</span><span>VERSTANDEN – WEITERKÄMPFEN ▶</span>';
         nextBtn.classList.remove('hidden');
+        qBox.scrollTop = 0;
         nextBtn.onclick = () => {
           qBox.classList.add('hidden');
           startNextDodgeWave();

@@ -2293,15 +2293,58 @@ function buildV2GearAndWeaponIcons() {
   }
 }
 
-export function preloadAllAssets() {
+const assetProgressListeners = new Set();
+let assetsFullyReady = false;
+
+export function preloadAllAssets(onProgress = null) {
+  if (assetsFullyReady) {
+    if (typeof onProgress === 'function') {
+      const total = Object.keys(ASSET_FILES).length;
+      onProgress({ loaded: total, total, percent: 100, phase: 'ready' });
+    }
+    return loadPromise;
+  }
+
+  if (typeof onProgress === 'function') {
+    assetProgressListeners.add(onProgress);
+  }
+
   if (loadPromise) return loadPromise;
 
+  const notify = (payload) => {
+    assetProgressListeners.forEach((fn) => {
+      try { fn(payload); } catch {}
+    });
+  };
+
   loadPromise = (async () => {
+    const fileEntries = Object.entries(ASSET_FILES);
+    const total = fileEntries.length;
+    let loaded = 0;
+
+    notify({ loaded: 0, total, percent: 2, phase: 'download' });
+
     const entries = await Promise.all(
-      Object.entries(ASSET_FILES).map(async ([key, url]) => [key, await loadSingleImage(url)])
+      fileEntries.map(async ([key, url]) => {
+        const img = await loadSingleImage(url);
+        loaded++;
+        // 0% bis 88% für echte Datei-Downloads, letzte 12% für das Pixel-Art-Zuschneiden
+        const pct = Math.round((loaded / Math.max(1, total)) * 88);
+        notify({ loaded, total, percent: pct, key, phase: 'download' });
+        return [key, img];
+      })
     );
+
     entries.forEach(([k, img]) => { RawImages[k] = img; });
+
+    notify({ loaded: total, total, percent: 94, phase: 'build' });
+    // Kurzer Frame-Yield, damit der Browser den 94%-Balken vor dem Canvas-Slicing zeichnet!
+    await new Promise((r) => requestAnimationFrame(r));
+
     buildCutSprites();
+    assetsFullyReady = true;
+    notify({ loaded: total, total, percent: 100, phase: 'ready' });
+    assetProgressListeners.clear();
     return true;
   })();
 

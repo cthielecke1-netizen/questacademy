@@ -7,12 +7,13 @@
 
 import { WORLDS, playerState, saveState, getWorldStarsCount, isSublevelUnlocked, getWorldGems } from './state.js';
 import { WORLD_CONTENT, getWorldTrophies } from './catalog.js';
-import { SACRED_BOOKS } from './itemsV2.js';
+import { SACRED_BOOKS, getBossChestOddsForSublevel } from './itemsV2.js';
 import { getMissionDefsForSublevel } from './missions.js';
-import { preloadAllAssets, spriteImg, getWorldGemMeta } from './sprites.js';
+import { preloadAllAssets, spriteImg, gearIconHtml, getWorldGemMeta } from './sprites.js';
 import { drawPaperDollHero, drawHeroFootAura } from './paperDoll.js';
 import { SoundFX } from './dungeon.js?v=22';
 import { MusicEngine } from './music.js';
+import { withLoadingScreen } from './loadingScreen.js';
 
 const MAP_W = 416;
 const MAP_H = 416;
@@ -298,7 +299,15 @@ function buildOverworldMountIfNeeded() {
 export async function startOverworldScreen({ mode = 'main', worldId = 1, focusSubId = null, callbacks = {} } = {}) {
   owCallbacks = { ...owCallbacks, ...callbacks };
   buildOverworldMountIfNeeded();
-  await Promise.all([preloadAllAssets(), preloadOverworldMaps()]);
+  await withLoadingScreen(
+    () => Promise.all([preloadAllAssets(), preloadOverworldMaps()]),
+    {
+      title: mode === 'world' ? `REISE NACH WELT ${worldId} …` : 'QUESTLAND-OBERWELT LÄDT …',
+      subtitle: 'Karten, Straßen & Pfade werden entrollt …',
+      icon: '🗺️',
+      delayMs: 140
+    }
+  );
 
   OW.active = true;
   OW.walkPoints = null;
@@ -706,11 +715,63 @@ function openNodePopupForCurrent() {
   const poolCap = Math.min(totalQ, Math.round((totalQ / 5) * stepNum));
   const starStr = '⭐'.repeat(cur.stars) + '☆'.repeat(5 - cur.stars);
 
+  // Boss-Truhen-Inhalte + dynamische Live-Wahrscheinlichkeiten für dieses Unterlevel berechnen
+  const lootOdds = getBossChestOddsForSublevel(OW.worldId, sub.isBoss ? 4 : cur.index, playerState.ownedGear);
+  const ownedLootCount = lootOdds.filter(x => x.isOwned).length;
+  const rarityMeta = {
+    rare:      { label: 'Selten',   text: 'text-sky-300',    border: 'border-sky-500/35',    bg: 'bg-sky-950/35' },
+    epic:      { label: 'Episch',   text: 'text-purple-300', border: 'border-purple-500/40', bg: 'bg-purple-950/35' },
+    legendary: { label: 'Legendär', text: 'text-amber-300',  border: 'border-amber-400/50',  bg: 'bg-amber-950/35' }
+  };
+
+  const bossLootListHtml = lootOdds.map(({ item, isOwned, chancePct }) => {
+    const rm = rarityMeta[item.rarity] || rarityMeta.rare;
+    const slotTag = item.slot === 'weapon' ? '⚔️ Waffe' : '💍 Schmuck';
+    const equippedNow = playerState.equippedGear?.[item.slot] === item.id;
+
+    return `
+      <div class="px-2 py-1.5 rounded-xl border flex items-center justify-between gap-2 ${
+        isOwned ? 'bg-emerald-950/40 border-emerald-500/45' : `${rm.bg} ${rm.border}`
+      }">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-slate-950/90 border border-white/10 flex items-center justify-center shrink-0">
+            ${gearIconHtml(item, isOwned ? 'w-5 h-5' : 'w-5 h-5 brightness-0 invert opacity-30')}
+          </div>
+          <div class="min-w-0 leading-tight">
+            <div class="text-[11px] font-extrabold truncate ${isOwned ? 'text-white' : 'text-slate-200'}">
+              ${isOwned ? item.name : `??? (${slotTag})`}
+            </div>
+            <div class="text-[9px] font-bold flex items-center gap-1.5">
+              <span class="${rm.text}">${rm.label}</span>
+              <span class="text-slate-500">•</span>
+              <span class="text-slate-400">${slotTag}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${
+            isOwned
+              ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[9px] font-extrabold">
+                   ${equippedNow ? '✓ Aktiv' : '✓ Besitz'}
+                 </span>`
+              : `<span class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400 text-[9px] font-bold">
+                   Offen
+                 </span>`
+          }
+          <span class="min-w-[38px] text-right font-mono font-extrabold text-[11px] ${isOwned ? 'text-slate-400' : rm.text}">
+            ${chancePct}%
+          </span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
   OW.popupOpen = true;
   modal.classList.remove('hidden');
 
   content.innerHTML = `
-    <div class="space-y-2.5">
+    <div class="space-y-2.5 max-h-[370px] overflow-y-auto pr-0.5">
       <div class="flex items-start justify-between gap-2 border-b border-slate-700/80 pb-1.5">
         <div>
           <div class="font-extrabold text-sm ${sub.isBoss ? 'text-rose-300' : 'text-amber-200'}">${sub.name}</div>
@@ -720,11 +781,22 @@ function openNodePopupForCurrent() {
       </div>
 
       <div class="text-[11px] text-sky-200/90">
-        📚 Fragenpool: ${poolCap}/${totalQ} • 🎁 Boss-Beutetruhe${sub.isBoss && !playerState.sacredBooks?.[OW.worldId] ? ` + ${SACRED_BOOKS[OW.worldId].icon} Heiliges Buch!` : ''}
+        📚 Fragenpool: ${poolCap}/${totalQ}${sub.isBoss && !playerState.sacredBooks?.[OW.worldId] ? ` • ${SACRED_BOOKS[OW.worldId].icon} <b>Heiliges Buch garantiert!</b>` : ''}
       </div>
 
       <div class="flex flex-wrap gap-1">
         ${missions.map(m => `<span title="${m.preview}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900 border border-amber-400/30 text-amber-200">🎯 ${m.short}</span>`).join('')}
+      </div>
+
+      <!-- NEU: Boss-Beutetruhe mit allen möglichen Waffen/Schmuckstücken, Besitz-Status & Live-Chancen -->
+      <div class="bg-slate-950/80 border border-amber-500/30 rounded-xl p-2 space-y-1.5">
+        <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider">
+          <span class="text-amber-300">🎁 Boss-Beutetruhe (Inhalt & Chancen)</span>
+          <span class="${ownedLootCount >= lootOdds.length ? 'text-emerald-300' : 'text-slate-400'}">${ownedLootCount}/${lootOdds.length} im Besitz</span>
+        </div>
+        <div class="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+          ${bossLootListHtml}
+        </div>
       </div>
 
       ${cur.rawAccess.reason ? `<div class="text-[11px] text-rose-300 font-bold">${cur.rawAccess.reason}</div>` : ''}

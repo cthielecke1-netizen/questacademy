@@ -159,87 +159,145 @@ function renderOverview() {
 }
 
 function startAcademyQuiz() {
- clearCooldown();
- if (!spendDiamonds(ACADEMY_CHEST_COST)) return;
- onStateChangeFn?.();
+  clearCooldown();
+  if (!spendDiamonds(ACADEMY_CHEST_COST)) return;
+  onStateChangeFn?.();
 
- const unlockedWorlds = getUnlockedWorldIds();
- const pickedWorldId = unlockedWorlds[Math.floor(Math.random() * unlockedWorlds.length)];
- const wContent = WORLD_CONTENT[pickedWorldId];
- const pool = wContent.questions;
- const rawQ = pool[Math.floor(Math.random() * pool.length)];
+  const unlockedWorlds = getUnlockedWorldIds();
+  const pickedWorldId = unlockedWorlds[Math.floor(Math.random() * unlockedWorlds.length)];
+  const wContent = WORLD_CONTENT[pickedWorldId];
+  const pool = wContent.questions;
+  const rawQ = pool[Math.floor(Math.random() * pool.length)];
 
- const indexed = rawQ.options.map((text, idx) => ({ text, isCorrect: idx === rawQ.correct }));
- for (let i = indexed.length - 1; i > 0; i--) {
-   const j = Math.floor(Math.random() * (i + 1));
-   [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
- }
+  const indexed = rawQ.options.map((text, idx) => ({ text, isCorrect: idx === rawQ.correct }));
+  for (let i = indexed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+  }
 
- const COOLDOWN_SEC = 5;
- let inputLocked = true;
+  const COOLDOWN_SEC = 5;
+  let inputLocked = true;
+  let answered = false;
 
- const optionsHtml = indexed.map((opt, idx) => `
-   <button data-acad-ans="${idx}" disabled class="acad-opt w-full text-left bg-slate-900 hover:bg-indigo-950 border border-slate-700 hover:border-cyan-400 p-3 rounded-xl text-xs sm:text-sm font-semibold transition opacity-50 cursor-not-allowed">
-     ${String.fromCharCode(65 + idx)}) ${opt.text}
-   </button>
- `).join('');
+  const optionsHtml = indexed.map((opt, idx) => `
+    <button data-acad-ans="${idx}" disabled class="acad-opt quiz-option w-full text-left bg-slate-900 hover:bg-indigo-950 border border-slate-700 hover:border-cyan-400 p-3 rounded-xl text-xs sm:text-sm font-semibold transition opacity-50 cursor-not-allowed">
+      ${String.fromCharCode(65 + idx)}) ${opt.text}
+    </button>
+  `).join('');
 
- openModalFn(
-   `🏛️ Querbeet-Frage (${wContent.title})`,
-   `<div class="space-y-3.5">
-     ${buildDiamondBar(`Einsatz (-${ACADEMY_CHEST_COST} Diamanten) abgezogen`)}
-     <div class="bg-cyan-950/50 border border-cyan-400/40 p-2.5 rounded-xl text-xs text-cyan-200">
-       ✨ <b>Querbeet-Prüfung aus Welt ${pickedWorldId}:</b> Beantworte die Frage richtig, um das Prisma-Schloss zu knacken!
-     </div>
-     <div class="font-bold text-sm sm:text-base text-white">${rawQ.q}</div>
-     <div class="space-y-2">${optionsHtml}</div>
+  openModalFn(
+    `🏛️ Querbeet-Frage (${wContent.title})`,
+    `<div id="acad-quiz-scroll-wrap" class="space-y-3.5">
+      ${buildDiamondBar(`Einsatz (-${ACADEMY_CHEST_COST} Diamanten) abgezogen`)}
+      <div class="bg-cyan-950/50 border border-cyan-400/40 p-2.5 rounded-xl text-xs text-cyan-200">
+        ✨ <b>Querbeet-Prüfung aus Welt ${pickedWorldId}:</b> Beantworte die Frage richtig, um das Prisma-Schloss zu knacken!
+      </div>
 
-     <div id="acad-cooldown-notice" class="bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between">
-       <span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span>
-       <span id="acad-cooldown-sec" class="font-mono text-amber-300">${COOLDOWN_SEC}s</span>
-     </div>
+      <button id="btn-acad-open-reward" type="button" class="hidden w-full py-3.5 px-5 rounded-xl font-extrabold text-sm sm:text-base tracking-wide shadow-lg"></button>
 
-     <div id="acad-hint-box" class="hidden bg-indigo-950/70 border border-indigo-500/40 p-2.5 rounded-xl text-xs text-indigo-200">
-       💡 <b>Hinweis:</b> ${rawQ.hint}
-     </div>
-     <button id="btn-acad-hint" class="text-xs text-cyan-400 hover:text-cyan-300 underline">
-       💡 Kleinen Denkanstoß anzeigen
-     </button>
-   </div>`
- );
+      <div class="font-bold text-sm sm:text-base text-white bg-[#151926] border-2 border-slate-700 rounded-xl p-3">${rawQ.q}</div>
+      <div class="space-y-2">${optionsHtml}</div>
 
- let remMs = COOLDOWN_SEC * 1000;
- cooldownTimer = setInterval(() => {
-   const notice = document.getElementById('acad-cooldown-notice');
-   if (!notice) { clearCooldown(); return; }
-   remMs -= 200;
-   const secEl = document.getElementById('acad-cooldown-sec');
-   if (remMs > 0) {
-     if (secEl) secEl.textContent = `${Math.ceil(remMs / 1000)}s`;
-   } else {
-     clearCooldown();
-     inputLocked = false;
-     notice.remove();
-     document.querySelectorAll('.acad-opt').forEach(b => {
-       b.disabled = false;
-       b.classList.remove('opacity-50', 'cursor-not-allowed');
-     });
-   }
- }, 200);
+      <div id="acad-cooldown-notice" class="bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between">
+        <span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span>
+        <span id="acad-cooldown-sec" class="font-mono text-amber-300">${COOLDOWN_SEC}s</span>
+      </div>
 
- document.getElementById('btn-acad-hint').onclick = (e) => {
-   e.target.classList.add('hidden');
-   document.getElementById('acad-hint-box').classList.remove('hidden');
- };
+      <div id="acad-hint-box" class="hidden bg-indigo-950/70 border border-indigo-500/40 p-2.5 rounded-xl text-xs text-indigo-200">
+        💡 <b>Hinweis:</b> ${rawQ.hint}
+      </div>
+      <button id="btn-acad-hint" class="text-xs text-cyan-400 hover:text-cyan-300 underline">
+        💡 Kleinen Denkanstoß anzeigen
+      </button>
 
- document.querySelectorAll('[data-acad-ans]').forEach(btn => {
-   btn.onclick = () => {
-     if (inputLocked) return;
-     clearCooldown();
-     const chosen = indexed[Number(btn.dataset.acadAns)];
-     resolveAcademyOutcome(chosen.isCorrect, rawQ, pickedWorldId);
-   };
- });
+      <div id="acad-feedback-box" class="hidden rounded-xl p-3 border-2 text-xs space-y-1"></div>
+    </div>`
+  );
+
+  let remMs = COOLDOWN_SEC * 1000;
+  cooldownTimer = setInterval(() => {
+    const notice = document.getElementById('acad-cooldown-notice');
+    if (!notice) { clearCooldown(); return; }
+    remMs -= 200;
+    const secEl = document.getElementById('acad-cooldown-sec');
+    if (remMs > 0) {
+      if (secEl) secEl.textContent = `${Math.ceil(remMs / 1000)}s`;
+    } else {
+      clearCooldown();
+      inputLocked = false;
+      notice.remove();
+      document.querySelectorAll('.acad-opt').forEach(b => {
+        if (!answered) {
+          b.disabled = false;
+          b.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+      });
+    }
+  }, 200);
+
+  const hintBtn = document.getElementById('btn-acad-hint');
+  if (hintBtn) {
+    hintBtn.onclick = (e) => {
+      e.target.classList.add('hidden');
+      document.getElementById('acad-hint-box').classList.remove('hidden');
+    };
+  }
+
+  const optBtns = Array.from(document.querySelectorAll('[data-acad-ans]'));
+  optBtns.forEach((btn, idx) => {
+    btn.onclick = () => {
+      if (inputLocked || answered) return;
+      answered = true;
+      clearCooldown();
+
+      const chosen = indexed[idx];
+      const isCorrect = chosen.isCorrect;
+
+      optBtns.forEach((b, i) => {
+        b.disabled = true;
+        if (indexed[i].isCorrect) {
+          b.classList.add('correct', 'border-emerald-400', 'bg-emerald-950/70');
+        }
+      });
+      if (!isCorrect) {
+        btn.classList.add('wrong', 'border-rose-400', 'bg-rose-950/70');
+      }
+
+      hintBtn?.classList.add('hidden');
+
+      const fb = document.getElementById('acad-feedback-box');
+      if (fb) {
+        fb.className = isCorrect
+          ? 'rounded-xl p-3 border-2 bg-emerald-950/85 border-emerald-400 text-emerald-100 text-xs space-y-1'
+          : 'rounded-xl p-3 border-2 bg-rose-950/85 border-rose-400 text-rose-100 text-xs space-y-1';
+        fb.innerHTML = `
+          <div class="font-extrabold ${isCorrect ? 'text-emerald-300' : 'text-rose-300'}">
+            ${isCorrect ? '✅ PRISMA-SCHLOSS GEKNACKT!' : '❌ LEIDER FALSCH – Trostpreis bereit:'}
+          </div>
+          ${rawQ.explanation ? `<div>📘 <b>Merksatz:</b> ${rawQ.explanation}</div>` : ''}
+        `;
+        fb.classList.remove('hidden');
+      }
+
+      const nextBtn = document.getElementById('btn-acad-open-reward');
+      if (nextBtn) {
+        nextBtn.className = isCorrect
+          ? 'w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-cyan-300 via-emerald-300 to-amber-300 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-white shadow-[0_0_22px_rgba(34,211,238,0.85)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition'
+          : 'w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.7)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+        nextBtn.innerHTML = isCorrect
+          ? '<span>🌈</span><span>RICHTIG! AKADEMIE-TRUHE ÖFFNEN ▶</span>'
+          : '<span>🎁</span><span>TROSTPREIS EINSAMMELN ▶</span>';
+        nextBtn.classList.remove('hidden');
+        nextBtn.onclick = () => resolveAcademyOutcome(isCorrect, rawQ, pickedWorldId);
+      }
+
+      let scrollParent = document.getElementById('acad-quiz-scroll-wrap')?.parentElement;
+      while (scrollParent && scrollParent !== document.body) {
+        if (scrollParent.scrollTop > 0) scrollParent.scrollTop = 0;
+        scrollParent = scrollParent.parentElement;
+      }
+    };
+  });
 }
 
 function resolveAcademyOutcome(isCorrect, question, quizWorldId) {

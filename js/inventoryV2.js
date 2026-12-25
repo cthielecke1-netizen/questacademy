@@ -88,7 +88,10 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
   };
   window.addEventListener('keydown', onEsc);
 
-  function renderContent() {
+  function renderContent({ preserveOuter = true, preserveItems = true } = {}) {
+    // Aktuelle Scroll-Positionen (Handy-Hauptfenster & innere Item-Liste) vor dem Neuzeichnen sichern
+    const prevOuterScroll = preserveOuter ? (overlay.querySelector('#inv-modal-scroll')?.scrollTop || 0) : 0;
+    const prevItemsScroll = preserveItems ? (overlay.querySelector('#inv-items-scroll')?.scrollTop || 0) : 0;
     const dgSnap = typeof getDungeonSnapshot === 'function' ? getDungeonSnapshot() : null;
     const eq = playerState.equippedGear || { weapon: 'wpn_training', armor: 'arm_novice', boots: 'bts_leather', trinket: null };
     const heroStats = { ...computeCombinedHeroStats(playerState) };
@@ -380,7 +383,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
       : (MusicEngine?.enabled !== undefined ? Boolean(MusicEngine.enabled) : !MusicEngine?.muted);
 
     overlay.innerHTML = `
-      <div class="w-full max-w-4xl max-h-[92dvh] overflow-y-auto retro-box bg-slate-900/98 p-3.5 sm:p-5 space-y-3.5 shadow-2xl">
+      <div id="inv-modal-scroll" class="w-full max-w-4xl max-h-[92dvh] overflow-y-auto retro-box bg-slate-900/98 p-3.5 sm:p-5 space-y-3.5 shadow-2xl">
         <div class="space-y-2.5 border-b border-slate-700/90 pb-2.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5 min-w-0">
@@ -461,7 +464,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
                 : ''}
             </div>
 
-            <div class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+            <div id="inv-items-scroll" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
               ${itemsGridHtml}
             </div>
           </div>
@@ -515,8 +518,11 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
 
     overlay.querySelectorAll('[data-inv-tab]').forEach(btn => {
       btn.onclick = () => {
-        activeSlotTab = btn.dataset.invTab;
-        renderContent();
+        const nextTab = btn.dataset.invTab;
+        const tabChanged = activeSlotTab !== nextTab;
+        activeSlotTab = nextTab;
+        // Auf dem Handy bleibt man unten bei den Slots, nur die neue Item-Liste startet oben
+        renderContent({ preserveOuter: true, preserveItems: !tabChanged });
       };
     });
 
@@ -550,6 +556,13 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
     if (mmCanvas && dgSnap?.drawMinimapTo) {
       dgSnap.drawMinimapTo(mmCanvas);
     }
+
+    // Gespeicherte Scroll-Positionen sofort ohne Flackern wiederherstellen
+    const newOuterEl = overlay.querySelector('#inv-modal-scroll');
+    if (newOuterEl && prevOuterScroll > 0) newOuterEl.scrollTop = prevOuterScroll;
+
+    const newItemsEl = overlay.querySelector('#inv-items-scroll');
+    if (newItemsEl && prevItemsScroll > 0) newItemsEl.scrollTop = prevItemsScroll;
   }
 
   renderContent();

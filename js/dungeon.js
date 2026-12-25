@@ -25,6 +25,7 @@ import { MusicEngine } from './music.js';
 import { evaluateSublevelMissions } from './missions.js';
 import { SACRED_BOOKS, rollBossChestLoot } from './itemsV2.js';
 import { gearIconHtml } from './sprites.js';
+import { withLoadingScreen } from './loadingScreen.js';
 
 /* ================= 1. RETRO WEB-AUDIO SOUND-ENGINE ================= */
 export const SoundFX = (() => {
@@ -833,8 +834,10 @@ function resolveEquippedPetForRun(worldId) {
 }
 
 export async function startDungeonRun(worldId, subConfig, onFinish) {
-  await preloadAllAssets();
-  await preloadChestGifs();
+  await withLoadingScreen(
+    () => Promise.all([preloadAllAssets(), preloadChestGifs()]),
+    { title: `${subConfig.name.toUpperCase()} …`, subtitle: 'Gebiet & Wächter werden vorbereitet …', icon: '⚔️', delayMs: 140 }
+  );
 
   onDungeonFinishCallback = onFinish;
   const wData = playerState.worldsData[worldId];
@@ -1552,6 +1555,52 @@ function setQuizScrollLock(locked) {
   }
 }
 
+let quizContinueOriginalParent = null;
+let quizContinueNextSibling = null;
+
+function promoteQuizContinueButton(isSuccess = true) {
+  const btn = document.getElementById('btnContinueQuiz');
+  const qText = document.getElementById('quizQuestionText');
+  if (!btn) return;
+
+  if (!quizContinueOriginalParent && btn.parentElement) {
+    quizContinueOriginalParent = btn.parentElement;
+    quizContinueNextSibling = btn.nextSibling;
+  }
+
+  // Direkt ÜBER den Fragetext setzen!
+  if (qText && qText.parentElement) {
+    qText.parentElement.insertBefore(btn, qText);
+  }
+
+  btn.className = isSuccess
+    ? 'w-full mb-3 py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-white shadow-[0_0_22px_rgba(52,211,153,0.85)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition'
+    : 'w-full mb-3 py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm sm:text-base tracking-wide border-2 border-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.7)] animate-pulse flex items-center justify-center gap-2 cursor-pointer transition';
+
+  btn.innerHTML = isSuccess
+    ? '<span>✅</span><span>RICHTIG! WEITER ZUM SPIEL ▶</span>'
+    : '<span>⚔️</span><span>VERSTANDEN – WEITER ▶</span>';
+
+  btn.classList.remove('hidden');
+
+  // Auf dem Handy sicherstellen, dass der obere Bereich mit dem blinkenden Button sofort sichtbar ist
+  const modalCard = document.getElementById('quizModal')?.firstElementChild;
+  if (modalCard) modalCard.scrollTop = 0;
+}
+
+function resetQuizContinueButton() {
+  const btn = document.getElementById('btnContinueQuiz');
+  if (!btn) return;
+  btn.classList.add('hidden');
+  if (quizContinueOriginalParent) {
+    if (quizContinueNextSibling && quizContinueNextSibling.parentNode === quizContinueOriginalParent) {
+      quizContinueOriginalParent.insertBefore(btn, quizContinueNextSibling);
+    } else {
+      quizContinueOriginalParent.appendChild(btn);
+    }
+  }
+}
+
 function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0, bossPhaseLabel = '', lockCancel = false, onSuccess, onFail, onCancel }) {
   clearQuizTimer();
   if (typeof resetTouchJoystick === 'function') resetTouchJoystick();
@@ -1595,7 +1644,7 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
   document.getElementById('quizQuestionText').textContent = qObj.q;
   document.getElementById('quizHintBox').classList.add('hidden');
   document.getElementById('quizFeedbackBox').classList.add('hidden');
-  document.getElementById('btnContinueQuiz').classList.add('hidden');
+  resetQuizContinueButton();
   document.getElementById('btnCancelQuiz').classList.toggle('hidden', Boolean(lockCancel));
 
   // Sichtbarer 5-Sekunden-Leseschutz über den Antworten
@@ -1813,7 +1862,7 @@ function useScrollInQuiz() {
 
   fb.classList.remove('hidden');
   document.getElementById('btnCancelQuiz').classList.add('hidden');
-  document.getElementById('btnContinueQuiz').classList.remove('hidden');
+  promoteQuizContinueButton(true);
   refreshQuizHeader();
   updateDungeonHUD();
 }
@@ -1885,7 +1934,7 @@ function answerQuiz(idx, timedOut = false) {
 
   fb.classList.remove('hidden');
   document.getElementById('btnCancelQuiz').classList.add('hidden');
-  document.getElementById('btnContinueQuiz').classList.remove('hidden');
+  promoteQuizContinueButton(activeQuiz.wasCorrect);
   updateDungeonHUD();
 }
 
@@ -2809,7 +2858,7 @@ function updateDungeonHUD() {
             <b>${owned ? item.short : '??? (Truhe)'}</b>
           </span>
           <span class="text-[11px] ${isEquipped ? 'text-amber-300 font-extrabold' : ''}">
-            ${isEquipped ? '✋ Ausgerüstet' : `vs. ${item.targetName}`}
+            ${isEquipped ? `✓ Aktiv • vs. ${item.targetName}` : `vs. ${item.targetName}`}
           </span>
         </button>`;
     }).join('');
@@ -2938,7 +2987,7 @@ function renderQuickDeckHUD() {
             <div class="min-w-0 flex-1 leading-tight">
               <div class="font-extrabold text-xs truncate">${owned ? item.short : '🔒 Truhe'}</div>
               <div class="text-[10px] truncate ${isEquipped ? 'text-amber-300 font-bold' : 'text-slate-300'}">
-                ${isEquipped ? '✓ Aktiv' : `vs. ${item.targetName}`}
+                ${isEquipped ? `✓ Aktiv • vs. ${item.targetName}` : `vs. ${item.targetName}`}
               </div>
             </div>
           </button>

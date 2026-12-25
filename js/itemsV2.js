@@ -171,7 +171,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 1,
     source: 'shop',
-    price: 90,
+    price: 100,
     rarity: 'rare',
     name: 'Eichenrinden-Harnisch',
     icon: '🛡️',
@@ -185,7 +185,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 1,
     source: 'shop',
-    price: 220,
+    price: 200,
     rarity: 'epic',
     name: 'Smaragd-Hüterpanzer',
     icon: '🛡️',
@@ -213,7 +213,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 1,
     source: 'shop',
-    price: 170,
+    price: 150,
     rarity: 'epic',
     name: 'Wurzelwerk-Schienen',
     icon: '🥾',
@@ -299,7 +299,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 2,
     source: 'shop',
-    price: 95,
+    price: 100,
     rarity: 'rare',
     name: 'Glutleder-Rüstung',
     icon: '🛡️',
@@ -313,7 +313,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 2,
     source: 'shop',
-    price: 230,
+    price: 200,
     rarity: 'epic',
     name: 'Rubin-Flammenharnisch',
     icon: '🛡️',
@@ -327,7 +327,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 2,
     source: 'shop',
-    price: 80,
+    price: 75,
     rarity: 'rare',
     name: 'Wüstenläufer-Stiefel',
     icon: '🥾',
@@ -341,7 +341,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 2,
     source: 'shop',
-    price: 180,
+    price: 150,
     rarity: 'epic',
     name: 'Glutspur-Beinschienen',
     icon: '🥾',
@@ -427,7 +427,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 3,
     source: 'shop',
-    price: 95,
+    price: 100,
     rarity: 'rare',
     name: 'Sternenweber-Robe',
     icon: '🛡️',
@@ -441,7 +441,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 3,
     source: 'shop',
-    price: 230,
+    price: 200,
     rarity: 'epic',
     name: 'Saphir-Ätherrüstung',
     icon: '🛡️',
@@ -455,7 +455,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 3,
     source: 'shop',
-    price: 80,
+    price: 75,
     rarity: 'rare',
     name: 'Äther-Schuhe',
     icon: '🥾',
@@ -469,7 +469,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 3,
     source: 'shop',
-    price: 185,
+    price: 150,
     rarity: 'epic',
     name: 'Stiefel der Sternwarte',
     icon: '🥾',
@@ -555,7 +555,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 4,
     source: 'shop',
-    price: 95,
+    price: 100,
     rarity: 'rare',
     name: 'Messing-Uhrwerkpanzer',
     icon: '🛡️',
@@ -569,7 +569,7 @@ export const GEAR_CATALOG = {
     slot: 'armor',
     worldId: 4,
     source: 'shop',
-    price: 235,
+    price: 200,
     rarity: 'epic',
     name: 'Topas-Meisterrüstung',
     icon: '🛡️',
@@ -583,7 +583,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 4,
     source: 'shop',
-    price: 85,
+    price: 75,
     rarity: 'rare',
     name: 'Federwerk-Stiefel',
     icon: '🥾',
@@ -597,7 +597,7 @@ export const GEAR_CATALOG = {
     slot: 'boots',
     worldId: 4,
     source: 'shop',
-    price: 190,
+    price: 150,
     rarity: 'epic',
     name: 'Chronos-Flügelstiefel',
     icon: '🥾',
@@ -765,13 +765,13 @@ export function computeCombinedHeroStats(playerState) {
   applyStatsObj(TITLE_EFFECTS[playerState?.equippedTitle || 't_novice']?.stats);
 
   // Falls eines der neuen Wochen-Streak-Haustiere aktiv ausgerüstet ist, seine 3 starken Boni direkt dazurechnen!
-    const prefPet = playerState?.preferredPet;
-    if (prefPet && SPECIAL_PETS[prefPet]?.unlockSource === 'weekly') {
-      const unlockedList = playerState?.unlockedSpecialPets || [];
-      if (unlockedList.includes(prefPet)) {
-        applyStatsObj(SPECIAL_PETS[prefPet].stats);
-      }
+  const prefPet = playerState?.preferredPet;
+  if (prefPet && SPECIAL_PETS[prefPet]?.unlockSource === 'weekly') {
+    const unlockedList = playerState?.unlockedSpecialPets || [];
+    if (unlockedList.includes(prefPet)) {
+      applyStatsObj(SPECIAL_PETS[prefPet].stats);
     }
+  }
 
   return total;
 }
@@ -821,4 +821,46 @@ export function rollBossChestLoot(worldId, subIndex = 0, ownedGearIds = []) {
     isDuplicate,
     duplicateGems
   };
+}
+
+export function getBossChestOddsForSublevel(worldId, subIndex = 0, ownedGearIds = []) {
+  const pool = getBossDropPoolForWorld(worldId);
+  if (!pool.length) return [];
+
+  const tierWeightsBySub = [
+    { 1: 78, 2: 19, 3: 3 },
+    { 1: 64, 2: 28, 3: 8 },
+    { 1: 50, 2: 36, 3: 14 },
+    { 1: 35, 2: 43, 3: 22 },
+    { 1: 20, 2: 45, 3: 35 }
+  ];
+  const weights = tierWeightsBySub[Math.max(0, Math.min(4, Number(subIndex) || 0))];
+  const ownedSet = new Set(ownedGearIds || []);
+
+  const entries = pool.map(item => {
+    const isOwned = ownedSet.has(item.id);
+    const baseW = weights[item.dropTier || 1] || 20;
+    const w = baseW * (isOwned ? 1 : 1.6);
+    return { item, isOwned, w };
+  });
+
+  const totalW = entries.reduce((sum, e) => sum + e.w, 0) || 1;
+
+  // Sortierung: Zuerst Waffen, dann Schmuck – innerhalb nach Seltenheit (Selten -> Episch -> Legendär)
+  const slotOrder = { weapon: 0, trinket: 1 };
+  entries.sort((a, b) => {
+    const sDiff = (slotOrder[a.item.slot] ?? 9) - (slotOrder[b.item.slot] ?? 9);
+    if (sDiff !== 0) return sDiff;
+    return (a.item.dropTier || 1) - (b.item.dropTier || 1);
+  });
+
+  return entries.map(e => {
+    const rawPct = (e.w / totalW) * 100;
+    const chancePct = rawPct >= 10 ? Math.round(rawPct) : Number(rawPct.toFixed(1));
+    return {
+      item: e.item,
+      isOwned: e.isOwned,
+      chancePct
+    };
+  });
 }

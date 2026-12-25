@@ -173,12 +173,24 @@ export function stopWardrobePreview() {
   }
 }
 
-export function renderWardrobeScreen(onStateChange) {
+export function renderWardrobeScreen(onStateChange, { preserveScroll = false } = {}) {
   enforceValidOutfit();
   stopWardrobePreview();
 
   const screen = document.getElementById('screen-character');
   if (!screen) return;
+
+  // Aktuelle Scroll-Positionen (Window + eventuelle Eltern-Scrollcontainer in index.html) vor dem Neuzeichnen sichern
+  const prevWinX = preserveScroll ? window.scrollX : 0;
+  const prevWinY = preserveScroll ? window.scrollY : 0;
+  const scrolledAncestors = [];
+  if (preserveScroll) {
+    let el = screen;
+    while (el && el !== document.documentElement) {
+      if (el.scrollTop > 0) scrolledAncestors.push({ el, top: el.scrollTop });
+      el = el.parentElement;
+    }
+  }
 
   let mount = document.getElementById('wardrobe-dynamic-mount');
   if (!mount) {
@@ -427,7 +439,7 @@ export function renderWardrobeScreen(onStateChange) {
 
   const applyChangeAndRefresh = () => {
     saveState();
-    renderWardrobeScreen(onStateChange);
+    renderWardrobeScreen(onStateChange, { preserveScroll: true });
     try { onStateChange?.(); } catch {}
   };
 
@@ -472,7 +484,7 @@ export function renderWardrobeScreen(onStateChange) {
   mount.querySelectorAll('.pose-btn').forEach(btn => {
     btn.onclick = () => {
       previewPose = btn.dataset.pose;
-      renderWardrobeScreen(onStateChange);
+      renderWardrobeScreen(onStateChange, { preserveScroll: true });
     };
   });
 
@@ -480,6 +492,14 @@ export function renderWardrobeScreen(onStateChange) {
   if (flipBtn) flipBtn.onclick = () => { previewFacing = previewFacing === 'right' ? 'left' : 'right'; };
 
   startWardrobePreviewLoop(selectedPetObj?.id || null);
+
+  // Gespeicherte Scroll-Positionen sofort ohne Ruckeln wiederherstellen
+  if (preserveScroll) {
+    scrolledAncestors.forEach(({ el, top }) => { el.scrollTop = top; });
+    if (prevWinY > 0 || prevWinX > 0) {
+      window.scrollTo(prevWinX, prevWinY);
+    }
+  }
 }
 
 function startWardrobePreviewLoop(previewPetId) {
