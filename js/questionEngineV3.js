@@ -2,6 +2,10 @@
 // QuestAcademy v3.3 – Hybrid-Fragen-Engine (Teil 1: Kern-Utilities & Mathematik Klasse 1–12)
 // Erzeugt für jede Welt ein reproduzierbares 100-Fragen-Deck aus kuratierten Verständnisfragen + glatten Rechen-Templates.
 
+import { getMathe14QuestionsV34 } from './mathe14V34.js';
+import { getMathe58QuestionsV34 } from './mathe58V34.js';
+import { getMathe912QuestionsV34 } from './mathe912V34.js';
+
 export function createSeededRng(seedStr) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < seedStr.length; i++) {
@@ -1394,6 +1398,15 @@ const MATH_BANKS = {
 };
 
 export function getMathWorldQuestionsV33(campaignKey, worldId, targetCount = 100) {
+  const m14Deck = getMathe14QuestionsV34(campaignKey, worldId, targetCount);
+  if (m14Deck && m14Deck.length > 0) return m14Deck;
+
+  const m58Deck = getMathe58QuestionsV34(campaignKey, worldId, targetCount);
+  if (m58Deck && m58Deck.length > 0) return m58Deck;
+  
+  const m912Deck = getMathe912QuestionsV34(campaignKey, worldId, targetCount);
+  if (m912Deck && m912Deck.length > 0) return m912Deck;
+
   const bankKey = `${campaignKey}_${worldId}`;
   const entry = MATH_BANKS[bankKey];
   if (!entry) return [];

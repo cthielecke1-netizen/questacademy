@@ -2,6 +2,10 @@
 // QuestAcademy v3.3 – Hybrid-Fragen-Engine (Teil 2: Sachunterricht 1–4, NaWi 5–6, Physik 8/10–12 + Generator-Boost für Physik 7 & 9)
 
 import { makeQ, pick, randInt, fmtDE, assembleHybridDeck } from './questionEngineV3.js';
+import { getSachkunde12QuestionsV34 } from './sachkunde12V34.js';
+import { getSachkunde34QuestionsV34 } from './sachkunde34V34.js';
+import { getPhysik568QuestionsV34 } from './physik568V34.js';
+import { getPhysik1012QuestionsV34 } from './physik1012V34.js';
 
 const SCIENCE_BANKS = {
   // ================ SACHUNTERRICHT KLASSE 1 ================
@@ -573,6 +577,19 @@ const PHY_7_9_EXTRA_GENS = {
 };
 
 export function getScienceWorldQuestionsV33(campaignKey, worldId, baseCustomQuestions = null, targetCount = 100) {
+  // V3.4 Etappe 1 & 2: Voll ausgebaute 100er-Decks für Sachunterricht Klasse 1 bis 4!
+  const sk12Deck = getSachkunde12QuestionsV34(campaignKey, worldId, targetCount);
+  if (sk12Deck && sk12Deck.length > 0) return sk12Deck;
+
+  const sk34Deck = getSachkunde34QuestionsV34(campaignKey, worldId, targetCount);
+  if (sk34Deck && sk34Deck.length > 0) return sk34Deck;
+
+  const p568Deck = getPhysik568QuestionsV34(campaignKey, worldId, targetCount);
+  if (p568Deck && p568Deck.length > 0) return p568Deck;
+
+  const p1012Deck = getPhysik1012QuestionsV34(campaignKey, worldId, targetCount);
+  if (p1012Deck && p1012Deck.length > 0) return p1012Deck;
+
   const bankKey = `${campaignKey}_${worldId}`;
 
   // Physik 7 & Physik 9: Behält alle 100 handgeschriebenen Fragen + 40 frische Rechenvarianten = 140 Fragen pro Welt!
