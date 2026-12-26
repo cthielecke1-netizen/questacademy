@@ -1,5 +1,7 @@
 // js/inventoryV2.js
-// Globales V2-Inventar-Overlay mit echten 32x32-Pixel-Art-Icons für Waffen, Rüstungen, Stiefel, Schmuck & Bücher!
+// Globales V2/V3.2-Inventar-Overlay:
+// - Geheime Meister-Truhen-Items sind vor Abholung komplett unsichtbar (kein Schloss, kein ???, kein Zähler-Spoiler)
+// - Aktives An- und Ablegen aller Ausrüstungsstücke + Live-Anzeige des +Rubin/+Diamant-Effekts
 
 import {
   WORLDS,
@@ -7,6 +9,7 @@ import {
   isTeacherMode,
   equipGearItem,
   unequipTrinket,
+  unequipGearSlot,
   getSacredBooksCount,
   getWorldStarsCount,
   getPotionCount,
@@ -42,10 +45,10 @@ const RARITY_STYLES = {
 };
 
 const SLOT_META = [
-  { key: 'weapon',  spriteKey: 'slot_icon_weapon',  icon: '⚔️', label: 'Waffen' },
-  { key: 'armor',   spriteKey: 'slot_icon_armor',   icon: '🛡️', label: 'Rüstungen' },
-  { key: 'boots',   spriteKey: 'slot_icon_boots',   icon: '🥾', label: 'Stiefel' },
-  { key: 'trinket', spriteKey: 'slot_icon_trinket', icon: '💍', label: 'Schmuck' }
+  { key: 'weapon',  spriteKey: 'slot_icon_weapon',  icon: '⚔️', label: 'Waffen',    starterId: 'wpn_training' },
+  { key: 'armor',   spriteKey: 'slot_icon_armor',   icon: '🛡️', label: 'Rüstungen', starterId: 'arm_novice' },
+  { key: 'boots',   spriteKey: 'slot_icon_boots',   icon: '🥾', label: 'Stiefel',   starterId: 'bts_leather' },
+  { key: 'trinket', spriteKey: 'slot_icon_trinket', icon: '💍', label: 'Schmuck',   starterId: null }
 ];
 
 const POTION_SPRITES = {
@@ -89,23 +92,24 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
   window.addEventListener('keydown', onEsc);
 
   function renderContent({ preserveOuter = true, preserveItems = true } = {}) {
-    // Aktuelle Scroll-Positionen (Handy-Hauptfenster & innere Item-Liste) vor dem Neuzeichnen sichern
     const prevOuterScroll = preserveOuter ? (overlay.querySelector('#inv-modal-scroll')?.scrollTop || 0) : 0;
     const prevItemsScroll = preserveItems ? (overlay.querySelector('#inv-items-scroll')?.scrollTop || 0) : 0;
     const dgSnap = typeof getDungeonSnapshot === 'function' ? getDungeonSnapshot() : null;
     const eq = playerState.equippedGear || { weapon: 'wpn_training', armor: 'arm_novice', boots: 'bts_leather', trinket: null };
     const heroStats = { ...computeCombinedHeroStats(playerState) };
     const ownedPets = getOwnedPetsList();
+
     let activePetObj = null;
     if (playerState.preferredPet === 'auto') {
       const curW = playerState.activeWorldId || 1;
       activePetObj = ownedPets.find(p => p.id === 'pet_lumina')
         || ownedPets.find(p => p.worldId === curW)
-        || ownedPets[0]
+        || ownedPets.find(p => !p.hiddenUntilOwned)
         || null;
     } else if (playerState.preferredPet !== 'none') {
       activePetObj = ownedPets.find(p => p.id === playerState.preferredPet) || null;
     }
+
     const pid = activePetObj?.id || null;
     if (pid === 'pet_salamander') heroStats.maxHearts += 1;
     else if (pid === 'pet_phoenix') heroStats.startShield += 1;
@@ -119,7 +123,6 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
     }
     const booksCount = getSacredBooksCount();
 
-    // 1. DIE 4 HEILIGEN BÜCHER (MIT PIXEL-SPRITE!)
     const booksHtml = [1, 2, 3, 4].map(wId => {
       const b = SACRED_BOOKS[wId];
       const found = Boolean(playerState.sacredBooks?.[wId]);
@@ -138,7 +141,6 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
       `;
     }).join('');
 
-    // 2. AKTIVE 5-STERNE-AUFGABEN & MINIMAP
     let missionAndMapHtml = '';
     if (dgSnap && dgSnap.active) {
       const missionsListHtml = (dgSnap.missions || []).map(c => {
@@ -242,20 +244,25 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
             </div>
           </div>
 
-          <div class="space-y-1">
-            ${sublevelsListHtml}
-          </div>
+          <div class="space-y-1">${sublevelsListHtml}</div>
         </div>
       `;
     }
 
-    // 3. RECHTE SPALTE: 4 KATEGORIEN-TABS & SAMMLUNG DER GEWÄHLTEN KATEGORIE
+    // 3. RECHTE SPALTE: 4 KATEGORIEN-TABS (Meister-Items zählen erst NACH Abholung!)
+    const ownedSet = new Set([
+      'wpn_training', 'arm_novice', 'bts_leather',
+      ...(playerState.ownedGear || []),
+      ...(playerState.unlockedItems || [])
+    ]);
+
     const slotTabsHtml = SLOT_META.map(s => {
       const activeId = eq[s.key];
       const activeItem = activeId ? GEAR_CATALOG[activeId] : null;
       const isTab = activeSlotTab === s.key;
-      const ownedInSlot = getOwnedGearBySlot(playerState.ownedGear, s.key).length;
-      const totalInSlot = Object.values(GEAR_CATALOG).filter(g => g.slot === s.key).length;
+      const visibleSlotItems = Object.values(GEAR_CATALOG).filter(g => g.slot === s.key && (!g.hiddenUntilOwned || ownedSet.has(g.id)));
+      const ownedInSlot = getOwnedGearBySlot(playerState.ownedGear, s.key, playerState.unlockedItems).length;
+      const totalInSlot = visibleSlotItems.length;
 
       return `
         <button type="button" data-inv-tab="${s.key}"
@@ -278,22 +285,27 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
       `;
     }).join('');
 
-    const allItemsInSlot = Object.values(GEAR_CATALOG).filter(g => g.slot === activeSlotTab);
-    const ownedSet = new Set(['wpn_training', 'arm_novice', 'bts_leather', ...(playerState.ownedGear || [])]);
+    // WICHTIG: hiddenUntilOwned-Items werden vor Abholung KOMPLETT ausgeblendet (nicht existent)!
+    const currentSlotMeta = SLOT_META.find(s => s.key === activeSlotTab) || SLOT_META[0];
+    const allItemsInSlot = Object.values(GEAR_CATALOG).filter(
+      g => g.slot === activeSlotTab && (!g.hiddenUntilOwned || ownedSet.has(g.id))
+    );
 
     const itemsGridHtml = allItemsInSlot.map(item => {
       const isOwned = ownedSet.has(item.id);
       const isEquipped = eq[activeSlotTab] === item.id;
+      const isStarter = item.id === currentSlotMeta.starterId;
       const rStyle = RARITY_STYLES[item.rarity] || RARITY_STYLES.common;
       const gemMeta = item.worldId > 0 ? getWorldGemMeta(item.worldId) : null;
       const sourceHint = item.source === 'shop'
         ? `🧺 Marktplatz-Shop (Welt ${item.worldId} • ${item.price} ${gemMeta?.name || ''})`
         : item.source === 'boss_drop'
         ? `🎁 Boss-Beutetruhe in Welt ${item.worldId}`
+        : item.source === 'master_chest'
+        ? '🏆 Meister-Truhe der Ursprungsbibliothek'
         : '🏰 Start-Ausrüstung';
 
       if (!isOwned) {
-        // Geheimnisvolle dunkle Pixel-Silhouette für noch unentdeckte Sammlerstücke!
         return `
           <div class="p-2.5 rounded-xl border border-slate-800/90 bg-slate-950/55 opacity-65 flex items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5 min-w-0">
@@ -310,11 +322,13 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
         `;
       }
 
+      const canUnequipThis = isEquipped && !isStarter;
+
       return `
-        <button type="button" data-equip-gear="${item.id}"
+        <button type="button" data-equip-gear="${item.id}" data-can-unequip="${canUnequipThis ? '1' : '0'}"
           class="w-full text-left p-2.5 rounded-xl border-2 transition flex items-center justify-between gap-2.5 ${
             isEquipped
-              ? 'bg-emerald-950/55 border-amber-400 ring-1 ring-amber-300 shadow'
+              ? 'bg-emerald-950/55 border-amber-400 ring-1 ring-amber-300 shadow cursor-pointer'
               : `${rStyle.bg} ${rStyle.border} hover:brightness-110 cursor-pointer`
           }">
           <div class="flex items-center gap-2.5 min-w-0">
@@ -324,7 +338,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
                 <span class="text-xs font-extrabold text-white truncate">${item.name}</span>
-                <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.2 rounded bg-black/40 ${rStyle.text} shrink-0">${rStyle.badge}</span>
+                <span class="text-[9px] uppercase font-extrabold px-1.5 py-0.2 rounded bg-black/40 ${rStyle.text} shrink-0">${item.source === 'master_chest' ? '🏆 Meister' : rStyle.badge}</span>
               </div>
               <div class="text-[11px] text-emerald-300/95 leading-snug">${item.desc}</div>
             </div>
@@ -332,7 +346,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
           <span class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${
             isEquipped ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200 border border-slate-600'
           }">
-            ${isEquipped ? '✓ Aktiv' : 'Anlegen'}
+            ${canUnequipThis ? '✓ Aktiv (Ablegen)' : isEquipped ? '✓ Basis' : 'Anlegen'}
           </span>
         </button>
       `;
@@ -350,6 +364,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
     }).join('');
 
     const activeBonusBadges = [
+      heroStats.masterGemBonus ? `+${heroStats.masterGemBonus} 🔴 & +${heroStats.masterGemBonus} 💎 pro Rubin-Fund` : '',
       heroStats.maxHearts ? `+${heroStats.maxHearts} ❤️ Max-Herz` : '',
       heroStats.maxMana ? `+${heroStats.maxMana} 💧 Max-Mana` : '',
       heroStats.startShield ? `+${heroStats.startShield} 🛡️ Start-Schild` : '',
@@ -371,7 +386,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
         </div>
       `;
     }).join('') + `
-      <div title="Akademie-Diamanten (für die Große Akademie-Truhe in Raum 8)" class="px-2.5 py-1 rounded-xl bg-slate-950 border border-cyan-400/50 flex items-center gap-1.5 text-xs font-extrabold text-cyan-300">
+      <div title="Akademie-Diamanten" class="px-2.5 py-1 rounded-xl bg-slate-950 border border-cyan-400/50 flex items-center gap-1.5 text-xs font-extrabold text-cyan-300">
         ${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5')}
         <span class="tabular-nums">${getDiamonds()}</span>
       </div>
@@ -417,9 +432,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
               </button>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            ${allCurrenciesHtml}
-          </div>
+          <div class="flex flex-wrap items-center gap-1.5">${allCurrenciesHtml}</div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
@@ -458,7 +471,7 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
             </div>
 
             <div class="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
-              <span>Wähle <b class="text-amber-300">genau 1 Gegenstand</b> in dieser Kategorie:</span>
+              <span>Wähle <b class="text-amber-300">genau 1 Gegenstand</b> (oder tippe ein aktives Item zum Ablegen an):</span>
               ${activeSlotTab === 'trinket' && eq.trinket
                 ? `<button id="btn-unequip-trinket" type="button" class="text-xs text-rose-300 hover:text-rose-200 underline">Schmuck ablegen</button>`
                 : ''}
@@ -521,7 +534,6 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
         const nextTab = btn.dataset.invTab;
         const tabChanged = activeSlotTab !== nextTab;
         activeSlotTab = nextTab;
-        // Auf dem Handy bleibt man unten bei den Slots, nur die neue Item-Liste startet oben
         renderContent({ preserveOuter: true, preserveItems: !tabChanged });
       };
     });
@@ -545,6 +557,12 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
     overlay.querySelectorAll('[data-equip-gear]').forEach(btn => {
       btn.onclick = () => {
         const gid = btn.dataset.equipGear;
+        if (btn.dataset.canUnequip === '1') {
+          unequipGearSlot(activeSlotTab);
+          onGearChanged?.();
+          renderContent();
+          return;
+        }
         if (equipGearItem(gid)) {
           onGearChanged?.();
           renderContent();
@@ -557,7 +575,6 @@ export function openInventoryModal({ getDungeonSnapshot = null, onClose = null, 
       dgSnap.drawMinimapTo(mmCanvas);
     }
 
-    // Gespeicherte Scroll-Positionen sofort ohne Flackern wiederherstellen
     const newOuterEl = overlay.querySelector('#inv-modal-scroll');
     if (newOuterEl && prevOuterScroll > 0) newOuterEl.scrollTop = prevOuterScroll;
 

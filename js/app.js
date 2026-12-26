@@ -24,6 +24,8 @@ import {
   teacherUnlockWorldItems,
   teacherUnlockEverything100,
   teacherResetSandbox,
+  teacherUnlockAll24AndMasterRewards,
+  teacherResetAll24AndMasterRewards,
   saveState,
   getWorldStarsCount,
   isWorldUnlocked,
@@ -55,13 +57,14 @@ import {
   teacherDungeonInstantWin,
   getDungeonInventorySnapshot,
   SoundFX
-} from './dungeon.js?v=23';
+} from './dungeon.js?v=33';
 import { openInventoryModal, closeInventoryModal } from './inventoryV2.js';
 import {
   startAcademyHub,
   stopAcademyHub,
   pauseAcademyHub,
-  syncHubCompanionAndStats
+  syncHubCompanionAndStats,
+  openAureliaReminderModal
 } from './academyHub.js';
 import {
   initTeacherDashboard,
@@ -75,8 +78,9 @@ import { startOverworldScreen, stopOverworldScreen } from './overworldV2.js';
 import { openDailyAndWeeklyChestModal, isAnyDailyOrWeeklyReady } from './dailyChestV2.js';
 import { startStoryAndTutorialFlow } from './storyTutorialV2.js';
 import { withLoadingScreen } from './loadingScreen.js';
+import { startOriginLibraryScreen, stopOriginLibraryScreen } from './originLibraryV3.js';
 
-export const GAME_VERSION = '2.3';
+export const GAME_VERSION = '3.3';
 export const GAME_COPYRIGHT = '© 2026 Questakademie • c.t.teaching';
 
 // Zuordnung der Hintergrundbilder (Startbild prüft automatisch .png, .jpg und .jpeg!)
@@ -260,6 +264,7 @@ let currentActiveScreen = null;
 let returnScreenFromWardrobe = 'screen-hub';
 
 export function showScreen(screenId, { skipOverworldAutoStart = false } = {}) {
+  if (screenId !== 'screen-origin-library') stopOriginLibraryScreen();
   if (screenId === 'screen-hub') screenId = 'screen-academy-hub';
   if (screenId !== 'screen-academy-hub') stopAcademyHub();
   if (screenId === 'screen-worlds') screenId = 'screen-overworld-map';
@@ -393,90 +398,37 @@ export function openGradeCampaignModal(isInitialLogin = false) {
   if (isDungeonRunning()) {
     return openModal(
       '🔒 Kampagnen-Wechsel im Level gesperrt',
-      '<p class="text-xs text-slate-300">Verlasse zuerst das laufende Unterlevel, bevor du zwischen Klasse 7 und Klasse 9 wechselst!</p>'
+      '<p class="text-xs text-slate-300">Verlasse zuerst das laufende Unterlevel, bevor du in die Ursprungsbibliothek wechselst!</p>'
     );
   }
 
-  const s7 = getProfileProgressSummary(7);
-  const s9 = getProfileProgressSummary(9);
+  closeModal();
+  showScreen('screen-origin-library');
+  setSceneBackground('start');
 
-  const cardHtml = (grade, badge, title, topics, summary, accentClass) => {
-    const isCurrent = activeGrade === grade;
-    return `
-      <button data-pick-grade="${grade}" class="w-full text-left p-4 rounded-2xl border-2 transition-all space-y-2 ${
-        isCurrent
-          ? `${accentClass} ring-2 ring-amber-400/80 shadow-lg scale-[1.01]`
-          : 'bg-slate-900/85 hover:bg-slate-800 border-slate-700 hover:border-slate-500'
-      }">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-white/15 text-amber-300">
-            ${badge}
-          </span>
-          <span class="text-xs font-extrabold ${isCurrent ? 'text-emerald-300' : 'text-slate-400'}">
-            ${isCurrent ? '✓ Aktuell gewählt' : 'Auswählen →'}
-          </span>
-        </div>
-        <div class="font-extrabold text-base text-white">${title}</div>
-        <div class="text-xs text-slate-300 leading-snug">${topics}</div>
-        <div class="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-       <span class="text-amber-300">⭐ ${summary.stars} / 100 (${summary.pct}%)</span>
-       <span class="inline-flex items-center gap-2">
-         <span class="text-emerald-300">${spriteImg('icon_gem_1', '🟢', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[1] ?? 0}</span>
-         <span class="text-rose-300">${spriteImg('icon_gem_2', '🔴', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[2] ?? 0}</span>
-         <span class="text-sky-300">${spriteImg('icon_gem_3', '🔵', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[3] ?? 0}</span>
-         <span class="text-amber-300">${spriteImg('icon_gem_4', '🟡', 'w-3.5 h-3.5 inline-block')}${summary.gemsByWorld?.[4] ?? 0}</span>
-         <span class="text-cyan-200">${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 inline-block')}${summary.diamonds ?? 0}</span>
-       </span>
-     </div>
-      </button>
-    `;
-  };
-
-  openModal(
-    isInitialLogin ? '🏰 Wähle deinen Helden & Jahrgang!' : '🎓 Physik-Kampagne wechseln (Klasse 7 ⇄ 9)',
-    `<div class="space-y-3">
-       <p class="text-xs text-slate-300">
-         Jeder Jahrgang besitzt einen <b>eigenen Helden-Spielstand</b> (eigene Sterne, Rubine, Ausrüstung & Haustiere). Du kannst jederzeit wechseln!
-       </p>
-       ${cardHtml(
-         7,
-         '🎓 Jahrgang 7',
-         'Abenteuer der 7. Klasse',
-         'Thermodynamik I & II • Kräfte I & II',
-         s7,
-         'bg-gradient-to-br from-emerald-950/80 to-slate-900 border-emerald-400'
-       )}
-       ${cardHtml(
-         9,
-         '⚡ Jahrgang 9',
-         'Abenteuer der 9. Klasse',
-         'Bewegung I & II • Elektromagnetismus I & II',
-         s9,
-         'bg-gradient-to-br from-indigo-950/85 to-slate-900 border-cyan-400'
-       )}
-     </div>`
-  );
-
-  document.querySelectorAll('[data-pick-grade]').forEach(btn => {
-    btn.onclick = () => {
-      const chosen = Number(btn.dataset.pickGrade);
-      switchGradeCampaign(chosen);
-      closeModal();
+  startOriginLibraryScreen({
+    canReturnToActive: !isInitialLogin,
+    onCancelReturn: () => {
+      showScreen('screen-hub');
+      updateUI();
+    },
+    onSelectCampaign: () => {
       showScreen('screen-hub');
       updateUI();
 
-      // V2: Neue Schüler erleben beim allerersten Start automatisch Prolog + Bibliotheks-Szene + Level 0!
-      if (!playerState.tutorialDone && !isTeacherMode) {
+      // Startet Prolog + Bibliotheks-Szene + Level 0 bei jeder neu begonnenen Klasse
+      if (!playerState.tutorialDone) {
         pauseAcademyHub(true);
         startStoryAndTutorialFlow({
           isReplay: false,
           onComplete: () => {
             pauseAcademyHub(false);
             updateUI();
+            setTimeout(() => openAureliaReminderModal(), 220);
           }
         });
       }
-    };
+    }
   });
 }
 
@@ -1217,19 +1169,29 @@ document.getElementById('btn-teacher-tools').onclick = () => {
        </button>
      </div>` : ''}
 
-     <div class="space-y-2 pt-1">
-       <div class="text-xs uppercase font-bold text-slate-400">Items, Haustiere & Fortschritt</div>
+     <div class="space-y-2 pt-1 border-b border-slate-700 pb-3">
+       <div class="text-xs uppercase font-bold text-slate-400">Aktuelle Klasse (${playerState.username})</div>
        <button id="cheat-rubies" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 rounded-xl text-xs">
-         💎 +1.000 Rubine aufladen
+         💎 +1.000 Edelsteine & +20 Diamanten aufladen
        </button>
        <button id="cheat-world-items" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-xl text-xs">
          🐾 Haustier, Waffen, Medaillen & Tränke für Welt ${wId} freischalten
        </button>
        <button id="cheat-all-100" class="w-full bg-purple-700 hover:bg-purple-600 text-white font-bold py-2 rounded-xl text-xs">
-         👑 Alles auf 100 % setzen (Alle 4 Welten, Pets & Meistertitel)
+         👑 Nur diese Klasse auf 100 % setzen (Endboss besiegt -> Truhe testbar!)
        </button>
-       <button id="cheat-reset" class="w-full bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-500/40 font-semibold py-2 rounded-xl text-xs mt-2">
-         🔄 Lehrer-Testspielstand auf Null zurücksetzen
+       <button id="cheat-reset" class="w-full bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 font-semibold py-2 rounded-xl text-xs">
+         🔄 Nur diese Klasse auf Null zurücksetzen
+       </button>
+     </div>
+
+     <div class="space-y-2 pt-1">
+       <div class="text-xs uppercase font-extrabold text-amber-300">🏛️ Global: Alle 24 Klassen & Meister-Truhe (v3.2)</div>
+       <button id="cheat-master-all-unlock" class="w-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-slate-950 font-extrabold py-2.5 rounded-xl text-xs shadow">
+         🏆 ALLE 24 Klassen + alle 25 Meister-Schätze sofort bekommen!
+       </button>
+       <button id="cheat-master-all-reset" class="w-full bg-rose-950/90 hover:bg-rose-900 text-rose-200 border border-rose-400/60 font-extrabold py-2.5 rounded-xl text-xs">
+         🗑️ KOMPLETT-RESET: Alle 24 Klassen & Meister-Schätze löschen!
        </button>
      </div>`
   );
@@ -1252,7 +1214,7 @@ document.getElementById('btn-teacher-tools').onclick = () => {
     closeModal();
   };
 
- document.getElementById('cheat-world-items').onclick = () => {
+  document.getElementById('cheat-world-items').onclick = () => {
     teacherUnlockWorldItems(wId);
     updateUI();
     closeModal();
@@ -1276,7 +1238,86 @@ document.getElementById('btn-teacher-tools').onclick = () => {
     }
     closeModal();
   };
+
+  document.getElementById('cheat-master-all-unlock').onclick = () => {
+    teacherUnlockAll24AndMasterRewards();
+    syncHubCompanionAndStats();
+    updateUI();
+    closeModal();
+    openModal(
+      '🏆 Alles zu 100 % freigeschaltet!',
+      `<p class="text-xs text-emerald-200 leading-relaxed">
+         Alle <b>24 Klassen</b> stehen auf 100 % und sämtliche <b>24 Meister-Items + 👑 Legende der 24 Jahrgänge</b> liegen jetzt bereit in deinem <b>Inventar</b> und im <b>Ankleidezimmer</b>!
+       </p>`
+    );
+  };
+
+  document.getElementById('cheat-master-all-reset').onclick = () => {
+    teacherResetAll24AndMasterRewards();
+    syncHubCompanionAndStats();
+    updateUI();
+    closeModal();
+    openModal(
+      '🗑️ Komplett-Reset durchgeführt',
+      `<p class="text-xs text-slate-300 leading-relaxed">
+         Alle 24 Lehrer-Klassenspielstände und sämtliche Meister-Truhen-Belohnungen wurden wieder restlos gelöscht (Inventar & Ankleidezimmer sind wieder im Ursprungszustand).
+       </p>`
+    );
+  };
 };
+
+// Prüft am gespeicherten Datensatz, ob der Schüler bereits mindestens einmal eine Klasse gewählt/gespielt hat
+function hasStudentChosenCampaignBefore(studentRecord) {
+  const prog = studentRecord?.progress;
+  if (!prog) return false;
+  if (prog.originLibraryChosen || prog.tutorialDone || prog.introSeen) return true;
+  if (prog.activeCampaignKey && prog.campaigns?.[prog.activeCampaignKey]?.tutorialDone) return true;
+
+  // Fallback für bestehende Spielstände aus v2.x (bereits Sterne in irgendeiner Kampagne/Welt vorhanden)
+  const checkWorldsStars = (worldsData) => {
+    if (!worldsData) return false;
+    return [1, 2, 3, 4].some(w =>
+      Object.values(worldsData[w]?.stars || {}).some(v => Number(v) > 0)
+    );
+  };
+  if (checkWorldsStars(prog.worldsData)) return true;
+  if (prog.campaigns && Object.values(prog.campaigns).some(c => c?.tutorialDone || checkWorldsStars(c?.worldsData))) {
+    return true;
+  }
+  return false;
+}
+
+async function enterStudentGameAfterLogin(student, withSplash = false) {
+  const returningToSavedCampaign = hasStudentChosenCampaignBefore(student);
+  loadStudentIntoState(student);
+
+  if (withSplash) {
+    showScreen('screen-hub');
+    updateUI();
+    await playTitleSplash(`Willkommen in der Questakademie, ${playerState.username}!`, 2200);
+  }
+
+  if (returningToSavedCampaign) {
+    // Variante A: Direkt in den zuletzt gespielten Klassen-Spielstand (z. B. Mathe 7) starten!
+    showScreen('screen-hub');
+    updateUI();
+
+    if (!playerState.tutorialDone) {
+      pauseAcademyHub(true);
+      startStoryAndTutorialFlow({
+        isReplay: false,
+        onComplete: () => {
+          pauseAcademyHub(false);
+          updateUI();
+          setTimeout(() => openAureliaReminderModal(), 220);
+        }
+      });
+    }
+  } else {
+    // Allererster Login dieses Schülers -> Große Ursprungsbibliothek zur Klassenwahl öffnen!
+    openGradeCampaignModal(true);
+  }
+}
 
 // --- SCHÜLER LOGIN ---
 document.getElementById('btn-login-student').onclick = async () => {
@@ -1293,9 +1334,7 @@ document.getElementById('btn-login-student').onclick = async () => {
 
   errBox.classList.add('hidden');
   document.getElementById('login-pass').value = '';
-  loadStudentIntoState(student);
-  showScreen('screen-hub');
-  openGradeCampaignModal(true);
+  await enterStudentGameAfterLogin(student, false);
 };
 
 // --- LEHRER LOGIN (MULTI-LEHRER & ADMIN) ---
@@ -1356,6 +1395,7 @@ document.getElementById('btn-open-settings').onclick = () => {
       closeInventoryModal();
       stopDungeonRun();
       stopAcademyHub();
+      stopOriginLibraryScreen();
       stopOverworldScreen();
       clearActiveStudent();
       showScreen('screen-teacher');
@@ -1405,6 +1445,7 @@ document.getElementById('btn-open-settings').onclick = () => {
     closeInventoryModal();
     stopDungeonRun();
     stopAcademyHub();
+    stopOriginLibraryScreen();
     stopOverworldScreen();
     clearActiveStudent();
     const userInp = document.getElementById('login-user');
@@ -1478,13 +1519,8 @@ const qrToken = urlParams.get('qr');
 if (qrToken) {
   const qrStudent = await authenticateByQrToken(qrToken);
   if (qrStudent) {
-    loadStudentIntoState(qrStudent);
     window.history.replaceState({}, document.title, window.location.pathname);
-    // Direkt nach erfolgreichem Schüler-Login (vor oder direkt mit dem Wechsel ins Hub):
-    showScreen('screen-hub');
-    updateUI();
-    await playTitleSplash(`Willkommen in der Physik-Akademie, ${playerState.username}!`, 2200);
-    openGradeCampaignModal(true);
+    await enterStudentGameAfterLogin(qrStudent, true);
   } else {
     const errBox = document.getElementById('login-error-box');
     errBox.textContent = '⚠️ Dieser QR-Code ist abgelaufen (wurde zurückgesetzt). Bitte nutze deinen neuen QR-Code!';

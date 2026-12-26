@@ -660,6 +660,23 @@ function buildPetSprites() {
       CutSprites[`${key}_frames`] = sliced.walk;
     }
   });
+
+  // 3. V3.2 MEISTER-TRUHEN-PINGUINE (Gold, Rubin, Saphir & Smaragd – alle voll animiert!)
+  if (CutSprites.pet_penguin && CutSprites.pet_penguin_idle && CutSprites.pet_penguin_walk) {
+    const penguinVariants = [
+      { key: 'pet_penguin_gold',     dark: '#451a03', mid: '#f59e0b', light: '#fef9c3' },
+      { key: 'pet_penguin_ruby',     dark: '#4c0519', mid: '#e11d48', light: '#ffe4e6' },
+      { key: 'pet_penguin_sapphire', dark: '#0c4a6e', mid: '#0ea5e9', light: '#e0f2fe' },
+      { key: 'pet_penguin_emerald',  dark: '#064e3b', mid: '#10b981', light: '#d1fae5' }
+    ];
+    penguinVariants.forEach(({ key, dark, mid, light }) => {
+      CutSprites[key] = twoToneTint(CutSprites.pet_penguin, dark, mid, light);
+      CutSprites[`${key}_idle`] = CutSprites.pet_penguin_idle.map(f => twoToneTint(f, dark, mid, light));
+      CutSprites[`${key}_walk`] = CutSprites.pet_penguin_walk.map(f => twoToneTint(f, dark, mid, light));
+      CutSprites[`${key}_special`] = CutSprites[`${key}_walk`];
+      CutSprites[`${key}_frames`] = CutSprites[`${key}_walk`];
+    });
+  }
 }
 
 function hexToRgb(hex) {
@@ -2237,6 +2254,11 @@ function buildV2GearAndWeaponIcons() {
     CutSprites.item_hammer   = CutSprites.w1_hammer;
     CutSprites.item_icesword = CutSprites.w1_icesword;
     CutSprites.item_flamebow = CutSprites.w1_flamebow;
+
+    // V3.2 Meister-Truhen-Waffen aus dusk_weapons.png
+    CutSprites.gear_wpn_origin_blade    = cropWeapon(8, 0); // Goldklinge mit Edelstein
+    CutSprites.gear_wpn_champion_staff  = cropWeapon(6, 7); // Edler Stab der Jahrgänge
+    CutSprites.gear_wpn_chronicle_saber = cropWeapon(8, 1); // Königlicher Chroniken-Säbel
   }
 
   // 3. EXAKTE 32x32-ZEILEN IN icons_full_32.png (Rüstungen = Zeile 38..41, Stiefel = Zeile 47..48, Schmuck = Zeile 26, 49 & 50!)
@@ -2290,6 +2312,19 @@ function buildV2GearAndWeaponIcons() {
     const boomSteel = cropFullIcon(4, 34);
     if (boomWood)  { CutSprites.w1_boomerang = boomWood; CutSprites.item_boomerang = boomWood; }
     if (boomSteel) { CutSprites.w4_boomerang = boomSteel; }
+
+    // V3.2 Meister-Truhen-Rüstungen, Stiefel & Schmuck aus icons_full_32.png
+    CutSprites.gear_arm_scholar_robe     = cropFullIcon(7, 41);  // Edle rote/samtene Gelehrten-Robe
+    CutSprites.gear_arm_champion_plate   = cropFullIcon(13, 40); // Gold-silberner Meisterharnisch
+    CutSprites.gear_arm_chronicle_mantle = cropFullIcon(6, 41);  // Königlicher Chroniken-Prachtmantel
+
+    CutSprites.gear_bts_scholar_boots    = cropFullIcon(10, 47); // Feine Schuhe des Ursprungs
+    CutSprites.gear_bts_champion_greaves = cropFullIcon(14, 48); // Goldverzierte Meister-Beinschienen
+    CutSprites.gear_bts_chronicle_treads = cropFullIcon(5, 48);  // Schwere Chroniken-Schreiter
+
+    CutSprites.gear_trk_origin_talisman  = cropFullIcon(14, 49); // Leuchtendes Ursprungs-Amulett
+    CutSprites.gear_trk_champion_seal    = cropFullIcon(2, 50);  // Goldener Meister-Siegelring
+    CutSprites.gear_trk_chronicle_brooch = cropFullIcon(9, 52);  // Gold-blauer Ehrenorden / Brosche
   }
 }
 

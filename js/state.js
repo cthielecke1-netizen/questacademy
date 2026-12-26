@@ -1,5 +1,11 @@
 // js/state.js
-import { WORLD_CONTENT, POTION_CATALOG, getWorldTrophies, setActiveCatalogGrade } from './catalog.js';
+// Zentrales State-Management für QuestAcademy v3.2:
+// - 24 getrennte Klassen-Spielstände (ma_1..ma_12, phy_1..phy_12)
+// - Globale Meister-Truhen-Schätze (claimedMasterRewards & unlockedItems) über alle 24 Klassen hinweg
+// - Aktiver +Rubin/+Diamant-Bonus (masterGemBonus) zählt exakt für aktuell angelegte Meister-Objekte
+
+import { WORLD_CONTENT, POTION_CATALOG, getWorldTrophies, setActiveCatalogCampaign } from './catalog.js';
+import { CAMPAIGNS_V3, getCampaignMeta } from './curriculumV3.js';
 import { createInitialProgress, saveStudentProgress } from './db.js';
 import {
   GEAR_CATALOG,
@@ -9,7 +15,9 @@ import {
   getMaxPotionCapacity
 } from './itemsV2.js';
 
-const TEACHER_SANDBOX_KEY_PREFIX = 'qa_teacher_sandbox_grade_';
+const TEACHER_SANDBOX_KEY_PREFIX = 'qa_teacher_sandbox_v3_';
+const LEGACY_TEACHER_SANDBOX_PREFIX = 'qa_teacher_sandbox_grade_';
+const TEACHER_MASTER_KEY = 'qa_teacher_master_v32';
 
 export const OUTFITS = [
   { id: 'mage', name: 'Saphir-Tunika', icon: '🧙‍♂️', tunicMain: '#2563eb', tunicDark: '#172554' },
@@ -18,164 +26,67 @@ export const OUTFITS = [
   { id: 'royal', name: 'Purpur-Königsmantel', icon: '🤴', tunicMain: '#e11d48', tunicDark: '#881337' }
 ];
 
-export const WORLDS_BY_GRADE = {
-  // ================= KLASSE 7: THERMODYNAMIK & KRÄFTE =================
-  7: [
-    {
-      id: 1,
-      title: 'Level 1: Thermodynamik I',
-      theme: 'Temperatur, Ausdehnung & Teilchenmodell',
-      bgClass: 'from-amber-900/70 to-slate-800 border-amber-500/40',
-      icon: '🌡️',
-      sublevels: [
-        { id: '1-1', index: 0, name: '1.1 Dorf der Skalen (Celsius & Kelvin)', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '1-2', index: 1, name: '1.2 Brücke der Ausdehnung', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '1-3', index: 2, name: '1.3 Bimetall-Schmiede', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '1-4', index: 3, name: '1.4 See der Anomalie (4 °C)', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '1-B', index: 4, name: 'Boss: Roter Thermik-Koloss', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    },
-    {
-      id: 2,
-      title: 'Level 2: Thermodynamik II',
-      theme: 'Wärmeübertragung & Phasenübergänge',
-      bgClass: 'from-orange-900/70 to-slate-800 border-orange-500/40',
-      icon: '🔥',
-      sublevels: [
-        { id: '2-1', index: 0, name: '2.1 Kupferpfad der Wärmeleitung', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '2-2', index: 1, name: '2.2 Schlucht der Konvektion', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '2-3', index: 2, name: '2.3 Tempel der Wärmestrahlung', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '2-4', index: 3, name: '2.4 Nebelgrotte der Kondensation', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '2-B', index: 4, name: 'Boss: Hellebarden-Satyr der Glut', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    },
-    {
-      id: 3,
-      title: 'Level 3: Kräfte I',
-      theme: 'Kraftwirkungen, Messung & Gewichtskraft',
-      bgClass: 'from-cyan-900/70 to-slate-800 border-cyan-500/40',
-      icon: '⚖️',
-      sublevels: [
-        { id: '3-1', index: 0, name: '3.1 Hain der 1-Newton-Tafel', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '3-2', index: 1, name: '3.2 Halle der Verformung', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '3-3', index: 2, name: '3.3 Turm der Federkraftmesser', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '3-4', index: 3, name: '3.4 Krater der Gravitation', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '3-B', index: 4, name: 'Boss: Panzer-Riesenkrabbe von Hooke', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    },
-    {
-      id: 4,
-      title: 'Level 4: Kräfte II',
-      theme: 'Reibung, Gleichgewicht & Hebelgesetz',
-      bgClass: 'from-emerald-900/70 to-slate-800 border-emerald-500/40',
-      icon: '⚙️',
-      sublevels: [
-        { id: '4-1', index: 0, name: '4.1 Pfad der Haft- & Rollreibung', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '4-2', index: 1, name: '4.2 Brücke des Kräftegleichgewichts', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '4-3', index: 2, name: '4.3 Hof der Wechselwirkung', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '4-4', index: 3, name: '4.4 Hebelwerk des Archimedes', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '4-B', index: 4, name: 'Boss: Mechanik-Skorpionkönigin', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    }
-  ],
+export const CAMPAIGNS_META = CAMPAIGNS_V3;
 
-  // ================= KLASSE 9: BEWEGUNG & ELEKTROMAGNETISMUS =================
-  9: [
-    {
-      id: 1,
-      title: 'Level 1: Bewegung I',
-      theme: 'Gleichförmige Bewegung, v = s/t & Diagramme',
-      bgClass: 'from-amber-900/70 to-slate-800 border-amber-500/40',
-      icon: '🏃',
-      sublevels: [
-        { id: '1-1', index: 0, name: '1.1 Pfad der Geschwindigkeit (m/s & km/h)', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '1-2', index: 1, name: '1.2 Brücke des Weg-Zeit-Gesetzes', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '1-3', index: 2, name: '1.3 Wald der t-s- & t-v-Diagramme', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '1-4', index: 3, name: '1.4 Kreuzung der Überholmanöver', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '1-B', index: 4, name: 'Boss: Chronos-Koloss der Kinematik', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    },
-    {
-      id: 2,
-      title: 'Level 2: Bewegung II',
-      theme: 'Beschleunigung a, Bremsweg & Freier Fall',
-      bgClass: 'from-orange-900/70 to-slate-800 border-orange-500/40',
-      icon: '🚀',
-      sublevels: [
-        { id: '2-1', index: 0, name: '2.1 Piste der Beschleunigung (a = Δv/Δt)', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '2-2', index: 1, name: '2.2 Canyon des Brems- & Anhaltewegs', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '2-3', index: 2, name: '2.3 Schlucht des freien Falls (g = 9,81 m/s²)', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '2-4', index: 3, name: '2.4 Arena von Trägheit & Dynamik (F = m·a)', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '2-B', index: 4, name: 'Boss: Galileis Beschleunigungs-Satyr', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    },
-    {
-      id: 3,
-      title: 'Level 3: Elektromagnetismus I',
-      theme: 'Magnetfelder, Spulen, Lorentzkraft & E-Motor',
-      bgClass: 'from-cyan-900/70 to-slate-800 border-cyan-500/40',
-      icon: '🧲',
-      sublevels: [
-        { id: '3-1', index: 0, name: '3.1 Feld der Kompassnadeln & Pole', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '3-2', index: 1, name: '3.2 Oersteds Stromleiter & Elektromagnete', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '3-3', index: 2, name: '3.3 Krater der Drei-Finger-Regel (Lorentzkraft)', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '3-4', index: 3, name: '3.4 Kommutator-Halle des Elektromotors', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '3-B', index: 4, name: 'Boss: Magnet-Panzerkrabbe von Lorentz', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    },
-    {
-      id: 4,
-      title: 'Level 4: Elektromagnetismus II',
-      theme: 'Induktion, Lenz’sche Regel, Generator & Trafo',
-      bgClass: 'from-emerald-900/70 to-slate-800 border-emerald-500/40',
-      icon: '⚡',
-      sublevels: [
-        { id: '4-1', index: 0, name: '4.1 Hof der Induktionsspannung', rooms: 4, chests: 2, enemies: 2, isBoss: false },
-        { id: '4-2', index: 1, name: '4.2 Brücke der Lenz’schen Regel', rooms: 5, chests: 3, enemies: 3, isBoss: false },
-        { id: '4-3', index: 2, name: '4.3 Turbinenwerk des Wechselstrom-Generators', rooms: 6, chests: 3, enemies: 4, isBoss: false },
-        { id: '4-4', index: 3, name: '4.4 Umspannwerk der Transformatoren', rooms: 6, chests: 4, enemies: 4, isBoss: false },
-        { id: '4-B', index: 4, name: 'Boss: Faradays Hochspannungs-Königin', rooms: 7, chests: 4, enemies: 5, isBoss: true }
-      ]
-    }
-  ]
-};
+export const WORLDS_BY_GRADE = {};
+for (let g = 1; g <= 12; g++) {
+  WORLDS_BY_GRADE[g] = CAMPAIGNS_V3[`phy_${g}`].worlds;
+}
 
-// Zukunftssicheres Kampagnen-Register (V2: phy_7 & phy_9 -> V3: beliebig erweiterbar auf Kl. 1–13 & Mathe!)
-export const CAMPAIGNS_META = {
-  phy_7: { key: 'phy_7', subject: 'physik', subjectLabel: 'Physik', grade: 7, label: 'Physik • Klasse 7' },
-  phy_9: { key: 'phy_9', subject: 'physik', subjectLabel: 'Physik', grade: 9, label: 'Physik • Klasse 9' }
-};
-
-export const WORLDS = [...WORLDS_BY_GRADE[7]];
+export const WORLDS = [...CAMPAIGNS_V3.phy_7.worlds];
 
 export let activeGrade = 7;
+export let activeSubject = 'physik';
 export let activeCampaignKey = 'phy_7';
 export let activeStudentAccount = null;
 export let isTeacherMode = false;
 
 let activeProfilesMap = {
-  7: createInitialProgress(7),
-  9: createInitialProgress(9)
+  phy_7: createInitialProgress(7)
 };
+
+// Account-weite Freischaltungen (über alle 24 Klassen hinweg gültig!)
+let activeGlobalMetaUnlocks = [];
+let activeClaimedMasterRewards = [];
+let activeGlobalUnlockedItems = [];
 
 export let playerState = {
   username: 'Gast',
   planName: '',
   grade: 7,
+  subject: 'physik',
   campaignKey: 'phy_7',
+  globalMetaUnlocks: [],
+  claimedMasterRewards: [],
+  unlockedItems: [],
+  campaigns: {},
   ...createInitialProgress(7)
 };
 
-function syncWorldsAndCatalogToGrade(grade) {
-  activeGrade = Number(grade) === 9 ? 9 : 7;
-  activeCampaignKey = `phy_${activeGrade}`;
-  setActiveCatalogGrade(activeGrade);
-  WORLDS.length = 0;
-  WORLDS_BY_GRADE[activeGrade].forEach(w => WORLDS.push(w));
+export function resolveCampaignKey(gradeOrKey) {
+  if (typeof gradeOrKey === 'string' && CAMPAIGNS_V3[gradeOrKey]) {
+    return gradeOrKey;
+  }
+  const num = Number(gradeOrKey);
+  if (!isNaN(num) && num >= 1 && num <= 12) {
+    const prefix = activeSubject === 'mathe' ? 'ma' : 'phy';
+    const candidate = `${prefix}_${num}`;
+    if (CAMPAIGNS_V3[candidate]) return candidate;
+    return `phy_${num}`;
+  }
+  return activeCampaignKey || 'phy_7';
 }
 
-// Spiegelt den zentralen V2-Trankgürtel in alle 4 worldsData[w].potions,
-// damit bestehender Code aus V1 (z. B. dungeon.js vor Etappe 2) nahtlos dieselben Zahlen liest!
+function syncWorldsAndCatalogToCampaign(campaignKey) {
+  const cMeta = getCampaignMeta(campaignKey);
+  activeCampaignKey = cMeta.key;
+  activeGrade = cMeta.grade;
+  activeSubject = cMeta.subject;
+  setActiveCatalogCampaign(cMeta.key);
+  WORLDS.length = 0;
+  cMeta.worlds.forEach(w => WORLDS.push(w));
+}
+
 function mirrorCentralPotionsToWorlds(potionsObj, worldsDataObj) {
   if (!potionsObj || !worldsDataObj) return;
   [1, 2, 3, 4].forEach(w => {
@@ -248,8 +159,15 @@ function buildCleanSingleProfile(raw) {
     diamonds = totalStars + bossesCleared * 2;
   }
 
-  // 2. Schema-V3-Migration (4-Slot-Inventar, Heilige Bücher, zentraler Trankgürtel & Daily-Streak)
-  const ownedGearSet = new Set(['wpn_training', 'arm_novice', 'bts_leather', ...(Array.isArray(raw.ownedGear) ? raw.ownedGear : [])]);
+  // 2. Schema-V3-Migration + Einbezug global abgeholter Meister-Items
+  const ownedGearSet = new Set([
+    'wpn_training',
+    'arm_novice',
+    'bts_leather',
+    ...(Array.isArray(raw.ownedGear) ? raw.ownedGear : []),
+    ...(Array.isArray(activeGlobalUnlockedItems) ? activeGlobalUnlockedItems.filter(id => Boolean(GEAR_CATALOG[id])) : [])
+  ]);
+
   const sacredBooks = {
     1: Boolean(raw.sacredBooks?.[1]),
     2: Boolean(raw.sacredBooks?.[2]),
@@ -268,7 +186,6 @@ function buildCleanSingleProfile(raw) {
 
   const alreadySchemaV3 = Number(raw.schemaVersion || 0) >= 3;
   if (!alreadySchemaV3) {
-    // Bestehende V1-Käufe (Rüstung/Ring), besiegte Bosse (-> Heiliges Buch!) & Welt-Tränke fair übernehmen
     const legacyArmorMap = { 1: 'arm_w1_bark', 2: 'arm_w2_ember', 3: 'arm_w3_astral', 4: 'arm_w4_brass' };
     const legacyRingMap  = { 1: 'trk_w1_seed', 2: 'trk_w2_emberring', 3: 'trk_w3_sapphire', 4: 'trk_w4_pocketwatch' };
 
@@ -278,12 +195,10 @@ function buildCleanSingleProfile(raw) {
       const wStars = Object.values(wd.stars || {}).reduce((a, b) => a + (Number(b) || 0), 0);
       totalExistingStars += wStars;
 
-      // Besiegter Dungeon-Boss in V1 -> Heiliges Buch dieser Welt direkt gutschreiben!
       if ((wd.stars?.[`${w}-B`] || 0) > 0 || (wd.medals || []).includes(`t${w}_boss`)) {
         sacredBooks[w] = true;
       }
 
-      // Gekaufte V1-Welt-Ausrüstung in V2-Gear umwandeln
       if (Array.isArray(wd.weapons) && wd.weapons.length > 0) {
         const wCatalogEq = WORLD_CONTENT[w]?.equipment || [];
         wd.weapons.forEach(eqId => {
@@ -293,7 +208,6 @@ function buildCleanSingleProfile(raw) {
         });
       }
 
-      // Tränke aus allen 4 Welten einmalig in den zentralen Gürtel zusammenführen (Maximum pro Sorte, mind. bestehender Vorrat)
       POTION_CATALOG.forEach(p => {
         const countInW = Number(wd.potions?.[p.id] || 0);
         if (countInW > 0) {
@@ -302,7 +216,6 @@ function buildCleanSingleProfile(raw) {
       });
     });
 
-    // Wer in V1 schon Sterne erspielt hatte, muss nicht zwingend ins Anfänger-Intro gezwungen werden (bleibt aber im Vorraum abrufbar!)
     if (totalExistingStars > 0 && raw.tutorialDone === undefined) {
       raw.tutorialDone = true;
       raw.introSeen = true;
@@ -315,7 +228,6 @@ function buildCleanSingleProfile(raw) {
     boots:  GEAR_CATALOG[raw.equippedGear?.boots]  ? raw.equippedGear.boots  : 'bts_leather',
     trinket: (raw.equippedGear?.trinket && GEAR_CATALOG[raw.equippedGear.trinket]) ? raw.equippedGear.trinket : null
   };
-  // Sicherstellen, dass ausgerüstete Teile auch im Besitz sind
   Object.entries(equippedGear).forEach(([slot, id]) => {
     if (id && !ownedGearSet.has(id)) {
       equippedGear[slot] = slot === 'weapon' ? 'wpn_training' : slot === 'armor' ? 'arm_novice' : slot === 'boots' ? 'bts_leather' : null;
@@ -368,20 +280,39 @@ function buildCleanSingleProfile(raw) {
   };
 }
 
-function detectDefaultGradeFromPlanName(planName = '') {
-  const m = /-(\d)/.exec(String(planName));
-  if (m && m[1] === '9') return 9;
-  return 7;
+function detectDefaultCampaignFromPlanName(planName = '') {
+  const str = String(planName);
+  const isMathHint = /\b(ma|mathe)\b/i.test(str);
+  const prefix = isMathHint ? 'ma' : 'phy';
+
+  const m2 = /-(1[0-2])(?:\D|$)/.exec(str);
+  if (m2) return `${prefix}_${Number(m2[1])}`;
+
+  const m1 = /-([1-9])/.exec(str);
+  if (m1) return `${prefix}_${Number(m1[1])}`;
+
+  return 'phy_7';
 }
 
-function applyProfileIntoPlayerState(grade) {
-  const g = Number(grade) === 9 ? 9 : 7;
-  syncWorldsAndCatalogToGrade(g);
-  const prof = activeProfilesMap[g] || buildCleanSingleProfile(createInitialProgress(g));
+function applyProfileIntoPlayerState(campaignKey) {
+  const cKey = resolveCampaignKey(campaignKey);
+  const cMeta = getCampaignMeta(cKey);
+  syncWorldsAndCatalogToCampaign(cKey);
+
+  if (!activeProfilesMap[cKey]) {
+    activeProfilesMap[cKey] = buildCleanSingleProfile(createInitialProgress(cMeta.grade));
+  }
+  const prof = activeProfilesMap[cKey];
 
   playerState.unlockedSpecialPets = prof.unlockedSpecialPets || [];
-  playerState.grade = g;
-  playerState.campaignKey = `phy_${g}`;
+  playerState.grade = cMeta.grade;
+  playerState.subject = cMeta.subject;
+  playerState.campaignKey = cMeta.key;
+  playerState.globalMetaUnlocks = [...activeGlobalMetaUnlocks];
+  playerState.claimedMasterRewards = [...activeClaimedMasterRewards];
+  playerState.unlockedItems = [...activeGlobalUnlockedItems];
+  playerState.campaigns = activeProfilesMap;
+
   playerState.schemaVersion = 3;
   playerState.currencyVersion = 2;
   playerState.diamonds = prof.diamonds ?? 0;
@@ -415,11 +346,11 @@ function applyProfileIntoPlayerState(grade) {
 }
 
 function snapshotCurrentPlayerStateIntoProfile() {
-  const g = activeGrade;
+  const cKey = activeCampaignKey || 'phy_7';
   const activeW = playerState.activeWorldId || 1;
   mirrorCentralPotionsToWorlds(playerState.potions, playerState.worldsData);
 
-  activeProfilesMap[g] = {
+  activeProfilesMap[cKey] = {
     unlockedSpecialPets: playerState.unlockedSpecialPets || [],
     schemaVersion: 3,
     currencyVersion: 2,
@@ -453,6 +384,25 @@ function snapshotCurrentPlayerStateIntoProfile() {
   };
 }
 
+// === V3.2: KLASSENÜBERGREIFENDE ERFOLGS-FREISCHALTUNGEN ===
+export function hasGlobalMetaUnlock(metaId) {
+  return activeGlobalMetaUnlocks.includes(metaId);
+}
+
+export function grantGlobalMetaUnlock(metaId) {
+  if (!metaId || activeGlobalMetaUnlocks.includes(metaId)) return false;
+  activeGlobalMetaUnlocks.push(metaId);
+  playerState.globalMetaUnlocks = [...activeGlobalMetaUnlocks];
+  saveState();
+  return true;
+}
+
+export function getMasterChestPassiveBonus() {
+  const stats = computeCombinedHeroStats(playerState);
+  const activeBonus = Math.max(0, Number(stats.masterGemBonus || 0));
+  return { rubies: activeBonus, diamonds: activeBonus };
+}
+
 // === WÄHRUNGS-HELFER (4 WELT-EDELSTEINE + GLOBALE AKADEMIE-DIAMANTEN) ===
 export function getWorldGems(worldId = playerState.activeWorldId || 1) {
   return Math.max(0, Number(playerState.worldsData?.[worldId]?.gems ?? 0));
@@ -479,9 +429,19 @@ export function spendWorldGems(worldId, cost) {
 export function awardWorldGems(baseAmount, worldId = playerState.activeWorldId || 1) {
   const wId = worldId || playerState.activeWorldId || 1;
   const multiplier = hasAllMedals(wId) ? 2 : 1;
-  const finalAmount = baseAmount * multiplier;
+  const passive = baseAmount > 0 ? getMasterChestPassiveBonus() : { rubies: 0, diamonds: 0 };
+  const finalAmount = baseAmount * multiplier + passive.rubies;
+
   addWorldGems(wId, finalAmount);
-  return { finalAmount, doubled: multiplier === 2 };
+  if (passive.diamonds > 0) {
+    awardDiamonds(passive.diamonds);
+  }
+  return {
+    finalAmount,
+    doubled: multiplier === 2,
+    masterBonusGems: passive.rubies,
+    masterBonusDiamonds: passive.diamonds
+  };
 }
 
 export function awardRubies(baseAmount, worldId = null) {
@@ -520,13 +480,14 @@ export function grantAcademyUnlock(unlockId) {
   return false;
 }
 
-// === V2: 4-SLOT-AUSRÜSTUNG, HEILIGE BÜCHER, TRANK-LIMIT & DAILY-STREAK ===
+// === V2/V3.2: 4-SLOT-AUSRÜSTUNG (INKL. GEHEIMER MEISTER-ITEMS & ABLEGEN) ===
 export function getActiveHeroStats() {
   return computeCombinedHeroStats(playerState);
 }
 
 export function hasGear(gearId) {
-  return (playerState.ownedGear || []).includes(gearId);
+  return (playerState.ownedGear || []).includes(gearId)
+    || (playerState.unlockedItems || []).includes(gearId);
 }
 
 export function unlockGear(gearId, autoEquipIfEmpty = false) {
@@ -552,6 +513,17 @@ export function equipGearItem(gearId) {
     playerState.equippedGear = { weapon: 'wpn_training', armor: 'arm_novice', boots: 'bts_leather', trinket: null };
   }
   playerState.equippedGear[def.slot] = gearId;
+  saveState();
+  return true;
+}
+
+export function unequipGearSlot(slot) {
+  if (!playerState.equippedGear) return false;
+  const fallback = slot === 'weapon' ? 'wpn_training'
+    : slot === 'armor' ? 'arm_novice'
+    : slot === 'boots' ? 'bts_leather'
+    : null;
+  playerState.equippedGear[slot] = fallback;
   saveState();
   return true;
 }
@@ -582,7 +554,8 @@ export function collectSacredBook(worldId) {
 
 export function markQuestlordDefeated() {
   playerState.questlordDefeated = true;
-  playerState.fifthPetUnlocked = true; // Schaltet 5. Haustier Kodex-Drache Lumina frei!
+  playerState.fifthPetUnlocked = true;
+  grantGlobalMetaUnlock(`questlord_cleared_${activeCampaignKey}`);
   saveState();
 }
 
@@ -603,8 +576,9 @@ export function unlockSpecialPet(petId, equipImmediately = false) {
 export function markSecretBossDefeated() {
   playerState.secretBossDefeated = true;
   unlockSpecialPet('pet_lumenling', false);
+  grantGlobalMetaUnlock(`paradox_cleared_${activeCampaignKey}`);
   if (getTotalStarsEarned() >= 100) {
-    playerState.prestigeUnlocked = true; // Schaltet 100%-Prestige-Aura & -Titel frei!
+    playerState.prestigeUnlocked = true;
   }
   saveState();
 }
@@ -624,6 +598,13 @@ export function getOwnedPetsList() {
   ['pet_snake', 'pet_frog', 'pet_ferret'].forEach(pid => {
     if (spec.has(pid)) list.push({ worldId: 8, ...SPECIAL_PETS[pid] });
   });
+  // V3.2 Meister-Truhen-Pinguine (tauchen erst auf, sobald sie abgeholt wurden!)
+  const masterItems = new Set(playerState.unlockedItems || []);
+  ['pet_penguin_gold', 'pet_penguin_ruby', 'pet_penguin_sapphire', 'pet_penguin_emerald'].forEach(pid => {
+    if (masterItems.has(pid) && SPECIAL_PETS[pid]) {
+      list.push({ worldId: 9, ...SPECIAL_PETS[pid] });
+    }
+  });
   if (playerState.fifthPetUnlocked) {
     list.push({ worldId: 5, ...FIFTH_PET_LUMINA });
   }
@@ -633,7 +614,7 @@ export function getOwnedPetsList() {
   return list;
 }
 
-// === ZENTRALER TRANK-GÜRTEL MIT KAPAZITÄTS-PRÜFUNG (BASIS = 1 PRO SORTE) ===
+// === ZENTRALER TRANK-GÜRTEL MIT KAPAZITÄTS-PRÜFUNG ===
 export function clampPotionsToCapacity() {
   if (!playerState.potions) return;
   POTION_CATALOG.forEach(p => {
@@ -657,7 +638,6 @@ export function canCarryMorePotion(potionId, addCount = 1) {
   return getPotionCount(potionId) + addCount <= getPotionLimit(potionId);
 }
 
-// Abwärtskompatibel: Aufrufbar als addPotion('potion_heal', 1) ODER wie bisher addPotion(worldId, 'potion_heal', 1)
 export function addPotion(worldIdOrPotionId, maybePotionId = 1, maybeAmount = 1, { respectCap = true } = {}) {
   let potionId, amount;
   if (typeof worldIdOrPotionId === 'string' && worldIdOrPotionId.startsWith('potion_')) {
@@ -683,7 +663,6 @@ export function addPotion(worldIdOrPotionId, maybePotionId = 1, maybeAmount = 1,
   return true;
 }
 
-// Abwärtskompatibel: Aufrufbar als consumePotion('potion_heal') ODER wie bisher consumePotion(worldId, 'potion_heal')
 export function consumePotion(worldIdOrPotionId, maybePotionId = null) {
   const potionId = (typeof worldIdOrPotionId === 'string' && worldIdOrPotionId.startsWith('potion_'))
     ? worldIdOrPotionId
@@ -696,7 +675,7 @@ export function consumePotion(worldIdOrPotionId, maybePotionId = null) {
   return true;
 }
 
-// === TÄGLICHE TRUHE & 5-AUS-7-TAGEN-WOCHENSTREAK (LOKALES KALENDERDATUM) ===
+// === TÄGLICHE TRUHE & 5-AUS-7-TAGEN-WOCHENSTREAK ===
 export function getLocalIsoDate(dateObj = new Date()) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -714,8 +693,6 @@ export function getDailyStreakStatus(now = new Date()) {
     last7Set.add(getLocalIsoDate(dt));
   }
   const activeDaysInWindow = (dc.claimedDates || []).filter(d => last7Set.has(d));
-  // Wochen-Zyklus-Schlüssel: erlaubt 1 Wochen-Truhe, sobald 5 Tage im 7-Tage-Fenster voll sind,
-  // und sperrt erst die bereits genutzten 5 Tage, damit man danach direkt neu sammeln kann!
   const sortedWindowDays = [...activeDaysInWindow].sort();
   const cycleKey = sortedWindowDays.length >= 5 ? sortedWindowDays.slice(-5).join('|') : null;
   const weeklyAlreadyClaimed = cycleKey ? (dc.weeklyClaimedCycles || []).includes(cycleKey) : false;
@@ -750,26 +727,41 @@ export function recordWeeklyStreakChestClaimed(now = new Date()) {
     playerState.dailyChest.weeklyClaimedCycles = [];
   }
   playerState.dailyChest.weeklyClaimedCycles.push(st.activeCycleKey);
-  // Die eingelösten 5 Tage aus dem aktiven Zählfenster herausnehmen, damit direkt die nächste 5-aus-7-Serie startet!
   const usedSet = new Set(st.activeCycleKey.split('|'));
   playerState.dailyChest.claimedDates = (playerState.dailyChest.claimedDates || []).filter(d => !usedSet.has(d));
   saveState();
   return true;
 }
 
-// === BESTEHENDE PROFIL-, CLOUD- & FORTSCHRITTS-FUNKTIONEN ===
-export function getProfileProgressSummary(grade) {
-  const g = Number(grade) === 9 ? 9 : 7;
-  let prof = activeProfilesMap[g];
+// === PROFIL-, CLOUD- & FORTSCHRITTS-FUNKTIONEN FÜR ALLE 24 KAMPAGNEN ===
+export function getProfileProgressSummary(gradeOrCampaignKey) {
+  const cKey = resolveCampaignKey(gradeOrCampaignKey);
+  let prof = activeProfilesMap[cKey];
+
   if (isTeacherMode) {
     try {
-      const saved = JSON.parse(localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + g));
-      if (saved) prof = buildCleanSingleProfile(saved);
+      const rawStr = localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + cKey)
+        || (cKey === 'phy_7' ? localStorage.getItem(LEGACY_TEACHER_SANDBOX_PREFIX + '7') : null)
+        || (cKey === 'phy_9' ? localStorage.getItem(LEGACY_TEACHER_SANDBOX_PREFIX + '9') : null);
+      if (rawStr) prof = buildCleanSingleProfile(JSON.parse(rawStr));
     } catch {}
   }
+
   if (!prof || !prof.worldsData) {
-    return { stars: 0, pct: 0, diamonds: 0, books: 0, gemsByWorld: { 1: 50, 2: 25, 3: 25, 4: 25 }, totalGems: 125, rubies: 50 };
+    return {
+      started: false,
+      stars: 0,
+      pct: 0,
+      diamonds: 0,
+      books: 0,
+      questlordDefeated: false,
+      secretBossDefeated: false,
+      gemsByWorld: { 1: 50, 2: 25, 3: 25, 4: 25 },
+      totalGems: 125,
+      rubies: 50
+    };
   }
+
   let stars = 0;
   const gemsByWorld = {};
   let totalGems = 0;
@@ -781,11 +773,15 @@ export function getProfileProgressSummary(grade) {
     totalGems += gVal;
   });
   const books = [1, 2, 3, 4].filter(w => Boolean(prof.sacredBooks?.[w])).length;
+
   return {
+    started: true,
     stars,
     pct: Math.round((stars / 100) * 100),
     diamonds: prof.diamonds ?? 0,
     books,
+    questlordDefeated: Boolean(prof.questlordDefeated),
+    secretBossDefeated: Boolean(prof.secretBossDefeated),
     gemsByWorld,
     totalGems,
     rubies: totalGems
@@ -796,62 +792,111 @@ export function loadStudentIntoState(studentRecord) {
   isTeacherMode = false;
   activeStudentAccount = studentRecord;
   const rawProg = studentRecord.progress || createInitialProgress();
-  const defaultGrade = detectDefaultGradeFromPlanName(studentRecord.planName);
+  const defaultCampaignKey = detectDefaultCampaignFromPlanName(studentRecord.planName);
 
-  const rawP7 = rawProg.campaigns?.phy_7 || rawProg.profiles?.[7];
-  const rawP9 = rawProg.campaigns?.phy_9 || rawProg.profiles?.[9];
+  activeGlobalMetaUnlocks = Array.isArray(rawProg.globalMetaUnlocks)
+    ? [...new Set(rawProg.globalMetaUnlocks)]
+    : [];
+  activeClaimedMasterRewards = Array.isArray(rawProg.claimedMasterRewards)
+    ? [...new Set(rawProg.claimedMasterRewards)]
+    : [];
+  activeGlobalUnlockedItems = Array.isArray(rawProg.unlockedItems)
+    ? [...new Set(rawProg.unlockedItems)]
+    : [];
 
-  if (rawP7 || rawP9) {
-    activeProfilesMap = {
-      7: buildCleanSingleProfile(rawP7 || createInitialProgress(7)),
-      9: buildCleanSingleProfile(rawP9 || createInitialProgress(9))
-    };
-  } else {
-    activeProfilesMap = {
-      7: defaultGrade === 7 ? buildCleanSingleProfile(rawProg) : buildCleanSingleProfile(createInitialProgress(7)),
-      9: defaultGrade === 9 ? buildCleanSingleProfile(rawProg) : buildCleanSingleProfile(createInitialProgress(9))
-    };
+  activeProfilesMap = {};
+
+  if (rawProg.campaigns && typeof rawProg.campaigns === 'object') {
+    Object.entries(rawProg.campaigns).forEach(([k, val]) => {
+      if (CAMPAIGNS_V3[k] && val) {
+        activeProfilesMap[k] = buildCleanSingleProfile(val);
+      }
+    });
   }
 
-  const startGrade = rawProg.activeGrade || defaultGrade;
+  if (!activeProfilesMap.phy_7 && rawProg.profiles?.[7]) {
+    activeProfilesMap.phy_7 = buildCleanSingleProfile(rawProg.profiles[7]);
+  }
+  if (!activeProfilesMap.phy_9 && rawProg.profiles?.[9]) {
+    activeProfilesMap.phy_9 = buildCleanSingleProfile(rawProg.profiles[9]);
+  }
+  if (Object.keys(activeProfilesMap).length === 0) {
+    activeProfilesMap[defaultCampaignKey] = buildCleanSingleProfile(rawProg);
+  }
+
+  const startKey = (rawProg.activeCampaignKey && CAMPAIGNS_V3[rawProg.activeCampaignKey])
+    ? rawProg.activeCampaignKey
+    : (rawProg.activeGrade ? `phy_${Number(rawProg.activeGrade) === 9 ? 9 : 7}` : defaultCampaignKey);
+
   playerState.username = studentRecord.displayName;
   playerState.planName = studentRecord.planName;
-  applyProfileIntoPlayerState(startGrade);
+  applyProfileIntoPlayerState(startKey);
   saveState();
 }
 
-export function switchGradeCampaign(targetGrade) {
-  const g = Number(targetGrade) === 9 ? 9 : 7;
+export function switchCampaign(targetKeyOrGrade) {
+  const cKey = resolveCampaignKey(targetKeyOrGrade);
   if (isTeacherMode) {
     saveState();
-    enterTeacherSandbox(g);
+    enterTeacherSandbox(cKey);
     return;
   }
   snapshotCurrentPlayerStateIntoProfile();
-  applyProfileIntoPlayerState(g);
+  applyProfileIntoPlayerState(cKey);
   saveState();
 }
 
-export function enterTeacherSandbox(grade = activeGrade || 7) {
+export function switchGradeCampaign(targetKeyOrGrade) {
+  switchCampaign(targetKeyOrGrade);
+}
+
+export function enterTeacherSandbox(gradeOrKey = activeCampaignKey || 'phy_7') {
   isTeacherMode = true;
   activeStudentAccount = null;
-  const g = Number(grade) === 9 ? 9 : 7;
+  const cKey = resolveCampaignKey(gradeOrKey);
+  const cMeta = getCampaignMeta(cKey);
+
+  // Globale Meister-Truhen-Schätze im Lehrer-Modus klassenübergreifend auslesen
+  try {
+    const masterRaw = localStorage.getItem(TEACHER_MASTER_KEY);
+    if (masterRaw) {
+      const parsed = JSON.parse(masterRaw);
+      activeClaimedMasterRewards = Array.isArray(parsed.claimed) ? [...new Set(parsed.claimed)] : [];
+      activeGlobalUnlockedItems = Array.isArray(parsed.items) ? [...new Set(parsed.items)] : [];
+    }
+  } catch {}
+
+  // Alle schon gespeicherten Lehrer-Klassen in activeProfilesMap bereitstellen (für die Meister-Truhen-Übersicht!)
+  Object.keys(CAMPAIGNS_V3).forEach(k => {
+    if (!activeProfilesMap[k]) {
+      try {
+        const s = localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + k);
+        if (s) activeProfilesMap[k] = buildCleanSingleProfile(JSON.parse(s));
+      } catch {}
+    }
+  });
 
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + g)); } catch {}
+  try {
+    const rawStr = localStorage.getItem(TEACHER_SANDBOX_KEY_PREFIX + cKey)
+      || (cKey === 'phy_7' ? localStorage.getItem(LEGACY_TEACHER_SANDBOX_PREFIX + '7') : null)
+      || (cKey === 'phy_9' ? localStorage.getItem(LEGACY_TEACHER_SANDBOX_PREFIX + '9') : null);
+    if (rawStr) saved = JSON.parse(rawStr);
+  } catch {}
+
   const prog = buildCleanSingleProfile(saved);
   if (!saved) {
     [1, 2, 3, 4].forEach(w => { prog.worldsData[w].gems = 300; });
     prog.diamonds = 25;
     prog.equippedOutfit = 'royal';
-    prog.tutorialDone = true;
-    prog.introSeen = true;
+    prog.tutorialDone = false;
+    prog.introSeen = false;
   }
 
-  activeProfilesMap[g] = prog;
-  playerState.username = `👨‍🏫 Lehrer (Kl. ${g})`;
+  activeProfilesMap[cKey] = prog;
+  playerState.username = `👨‍🏫 Lehrer (${cMeta.shortSubject} ${cMeta.grade})`;
   playerState.planName = 'LEHRER-SANDBOX';
-  applyProfileIntoPlayerState(g);
+  applyProfileIntoPlayerState(cKey);
   saveState();
 }
 
@@ -861,29 +906,45 @@ export function clearActiveStudent() {
 }
 
 export function saveState() {
+  if (Array.isArray(playerState.claimedMasterRewards)) {
+    activeClaimedMasterRewards = [...new Set(playerState.claimedMasterRewards)];
+  }
+  if (Array.isArray(playerState.unlockedItems)) {
+    activeGlobalUnlockedItems = [...new Set(playerState.unlockedItems)];
+  }
+
   clampPotionsToCapacity();
   const activeW = playerState.activeWorldId || 1;
   if (playerState.worldsData?.[activeW]) {
     playerState.rubies = playerState.worldsData[activeW].gems ?? 0;
   }
   snapshotCurrentPlayerStateIntoProfile();
-  const currentProf = activeProfilesMap[activeGrade];
+  const currentProf = activeProfilesMap[activeCampaignKey];
 
   if (isTeacherMode) {
-    localStorage.setItem(TEACHER_SANDBOX_KEY_PREFIX + activeGrade, JSON.stringify(currentProf));
+    localStorage.setItem(TEACHER_SANDBOX_KEY_PREFIX + activeCampaignKey, JSON.stringify(currentProf));
+    localStorage.setItem(TEACHER_MASTER_KEY, JSON.stringify({
+      claimed: activeClaimedMasterRewards,
+      items: activeGlobalUnlockedItems
+    }));
     return;
   }
 
   if (activeStudentAccount) {
     const payload = {
       ...currentProf,
+      originLibraryChosen: true,
       activeGrade,
-      activeCampaignKey: `phy_${activeGrade}`,
-      profiles: activeProfilesMap,
-      campaigns: {
-        phy_7: activeProfilesMap[7],
-        phy_9: activeProfilesMap[9]
-      }
+      activeSubject,
+      activeCampaignKey,
+      globalMetaUnlocks: [...activeGlobalMetaUnlocks],
+      claimedMasterRewards: [...activeClaimedMasterRewards],
+      unlockedItems: [...activeGlobalUnlockedItems],
+      profiles: {
+        7: activeProfilesMap.phy_7 || createInitialProgress(7),
+        9: activeProfilesMap.phy_9 || createInitialProgress(9)
+      },
+      campaigns: { ...activeProfilesMap }
     };
     activeStudentAccount.progress = payload;
     saveStudentProgress(activeStudentAccount.id, payload);
@@ -899,7 +960,6 @@ export function teacherUnlockWorldItems(worldId) {
   wData.weapons = content.equipment.map(eq => eq.id);
   wData.medals = getWorldTrophies(worldId).map(t => t.id);
 
-  // Alle V2-Gegenstände dieser Welt + Heiliges Buch freischalten
   Object.values(GEAR_CATALOG)
     .filter(g => g.worldId === Number(worldId))
     .forEach(g => {
@@ -920,7 +980,10 @@ export function teacherUnlockEverything100() {
   playerState.unlockedSpecialPets = ['pet_penguin', 'pet_snake', 'pet_frog', 'pet_ferret', 'pet_lumenling'];
   playerState.diamonds = (playerState.diamonds || 0) + 50;
   playerState.academyUnlocks = ['aura_prism', 'aura_tesla', 'aura_stardust', 't_prism', 't_polymath', 't_champion'];
-  playerState.ownedGear = Object.keys(GEAR_CATALOG);
+  // Schaltet im Lehrer-100%-Cheat nur die reguläre Klassen-Ausrüstung frei (Meister-Truhen-Items bleiben ehrlich an der Meister-Truhe abholbar!)
+  playerState.ownedGear = Object.values(GEAR_CATALOG)
+    .filter(g => !g.hiddenUntilOwned)
+    .map(g => g.id);
   playerState.questlordDefeated = true;
   playerState.fifthPetUnlocked = true;
   playerState.secretBossDefeated = true;
@@ -939,8 +1002,110 @@ export function teacherUnlockEverything100() {
 
 export function teacherResetSandbox() {
   if (!isTeacherMode) return;
-  localStorage.removeItem(TEACHER_SANDBOX_KEY_PREFIX + activeGrade);
-  enterTeacherSandbox(activeGrade);
+  localStorage.removeItem(TEACHER_SANDBOX_KEY_PREFIX + activeCampaignKey);
+  if (activeCampaignKey === 'phy_7') localStorage.removeItem(LEGACY_TEACHER_SANDBOX_PREFIX + '7');
+  if (activeCampaignKey === 'phy_9') localStorage.removeItem(LEGACY_TEACHER_SANDBOX_PREFIX + '9');
+  delete activeProfilesMap[activeCampaignKey];
+  enterTeacherSandbox(activeCampaignKey);
+}
+
+// NEU V3.2: Schaltet im Lehrer-Modus ALLE 24 Klassen auf 100 % UND alle 24+1 Meister-Truhen-Schätze sofort frei!
+export function teacherUnlockAll24AndMasterRewards() {
+  if (!isTeacherMode) return;
+
+  const allMasterClaimKeys = [
+    ...Object.keys(CAMPAIGNS_V3),
+    'ultimate'
+  ];
+  const allMasterItemIds = [
+    // Tier 1
+    't_origin_initiate', 'bts_scholar_boots', 'wpn_origin_blade', 'arm_scholar_robe',
+    'trk_origin_talisman', 'aura_origin_spark', 'pet_penguin_gold',
+    // Tier 2
+    't_champion_master', 'bts_champion_greaves', 'wpn_champion_staff', 'arm_champion_plate',
+    'trk_champion_seal', 'aura_champion_glow', 'pet_penguin_ruby',
+    // Tier 3
+    't_chronicle_lord', 'bts_chronicle_treads', 'wpn_chronicle_saber', 'arm_chronicle_mantle',
+    'trk_chronicle_brooch', 'aura_chronicle_echo', 'pet_penguin_sapphire',
+    // Tier 4 + Ultimate
+    't_grand_archon', 'aura_cosmic_nebula', 'pet_penguin_emerald', 't_ultimate_legend'
+  ];
+
+  activeClaimedMasterRewards = [...allMasterClaimKeys];
+  activeGlobalUnlockedItems = [...allMasterItemIds];
+  activeGlobalMetaUnlocks = [];
+
+  const allGearIds = Object.keys(GEAR_CATALOG);
+  const keepCurrentKey = activeCampaignKey || 'phy_7';
+
+  Object.keys(CAMPAIGNS_V3).forEach((cKey) => {
+    const cMeta = getCampaignMeta(cKey);
+    syncWorldsAndCatalogToCampaign(cKey);
+
+    const prof = buildCleanSingleProfile(createInitialProgress(cMeta.grade));
+    prof.tutorialDone = true;
+    prof.introSeen = true;
+    prof.questlordDefeated = true;
+    prof.fifthPetUnlocked = true;
+    prof.secretBossDefeated = true;
+    prof.prestigeUnlocked = true;
+    prof.diamonds = 250;
+    prof.sacredBooks = { 1: true, 2: true, 3: true, 4: true };
+    prof.unlockedSpecialPets = ['pet_penguin', 'pet_snake', 'pet_frog', 'pet_ferret', 'pet_lumenling'];
+    prof.academyUnlocks = ['aura_prism', 'aura_tesla', 'aura_stardust', 't_prism', 't_polymath', 't_champion'];
+    prof.ownedGear = [...allGearIds];
+
+    [1, 2, 3, 4].forEach((wId) => {
+      const wd = prof.worldsData[wId];
+      const content = WORLD_CONTENT[wId];
+      wd.gems = 1500;
+      wd.bossDiamondClaimed = true;
+      if (content?.pet?.id) wd.pet = content.pet.id;
+      if (Array.isArray(content?.equipment)) wd.weapons = content.equipment.map(eq => eq.id);
+      wd.medals = getWorldTrophies(wId).map(t => t.id);
+
+      const subList = cMeta.worlds.find(w => w.id === wId)?.sublevels || [];
+      subList.forEach(sub => { wd.stars[sub.id] = 5; });
+      Object.keys(wd.stars).forEach(subId => { wd.stars[subId] = 5; });
+    });
+
+    POTION_CATALOG.forEach(p => { prof.potions[p.id] = 2; });
+    mirrorCentralPotionsToWorlds(prof.potions, prof.worldsData);
+
+    activeProfilesMap[cKey] = prof;
+    activeGlobalMetaUnlocks.push(`questlord_cleared_${cKey}`, `paradox_cleared_${cKey}`);
+    localStorage.setItem(TEACHER_SANDBOX_KEY_PREFIX + cKey, JSON.stringify(prof));
+  });
+
+  localStorage.setItem(TEACHER_MASTER_KEY, JSON.stringify({
+    claimed: activeClaimedMasterRewards,
+    items: activeGlobalUnlockedItems
+  }));
+
+  applyProfileIntoPlayerState(keepCurrentKey);
+  saveState();
+}
+
+// NEU V3.2: Löscht im Lehrer-Modus ALLE 24 Klassen-Spielstände UND alle Meister-Truhen-Schätze komplett auf Null!
+export function teacherResetAll24AndMasterRewards() {
+  if (!isTeacherMode) return;
+
+  Object.keys(CAMPAIGNS_V3).forEach((cKey) => {
+    localStorage.removeItem(TEACHER_SANDBOX_KEY_PREFIX + cKey);
+  });
+  localStorage.removeItem(LEGACY_TEACHER_SANDBOX_PREFIX + '7');
+  localStorage.removeItem(LEGACY_TEACHER_SANDBOX_PREFIX + '9');
+  localStorage.removeItem(TEACHER_MASTER_KEY);
+
+  activeProfilesMap = {};
+  activeGlobalMetaUnlocks = [];
+  activeClaimedMasterRewards = [];
+  activeGlobalUnlockedItems = [];
+  playerState.claimedMasterRewards = [];
+  playerState.unlockedItems = [];
+  playerState.globalMetaUnlocks = [];
+
+  enterTeacherSandbox(activeCampaignKey || 'phy_7');
 }
 
 export function unlockTrophy(worldId, code) {
@@ -993,7 +1158,6 @@ export function getTotalStarsEarned() {
   return [1, 2, 3, 4].reduce((sum, wid) => sum + getWorldStarsCount(wid), 0);
 }
 
-// V2 SNES-OBERWELT: Alle 4 Hauptwelten sind von Anfang an offen und frei begehbar!
 export function isWorldUnlocked(worldId) {
   return { unlocked: true, reason: '' };
 }
@@ -1040,7 +1204,8 @@ export function getTotalProgress() {
 
 export function getRankAndTitle() {
   const total = getTotalProgress();
-  const suffix = ` (Kl. ${activeGrade})`;
+  const cMeta = getCampaignMeta(activeCampaignKey);
+  const suffix = ` (${cMeta.shortSubject} ${cMeta.grade})`;
   if (playerState.prestigeUnlocked) return `✨ Kodex-Hüter${suffix}`;
   if (total >= 100) return `👑 Großmeister${suffix}`;
   if (total >= 75) return `Rang 4 • Hüter${suffix}`;

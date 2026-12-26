@@ -44,6 +44,7 @@ import {
 } from './storyTutorialV2.js';
 import { startFinalBossEncounter } from './finalBossesV2.js';
 import { withLoadingScreen } from './loadingScreen.js';
+import { hasUnclaimedMasterRewards } from './originLibraryV3.js';
 
 const TILE = 32;
 const GRID = 13; // 416 x 416 px
@@ -105,7 +106,7 @@ const HUB_ROOMS = {
       { x1: 268, y1: 128, x2: 308, y2: 170 }
     ],
     objects: [
-      { id: 'npc_master', kind: 'npc', sprite: 'npc_cartographer', px: 208, py: 104, radius: 54, prompt: 'Aurelia', color: '#fde047', solid: true },
+      { id: 'npc_master', kind: 'npc', sprite: 'npc_cartographer', px: 208, py: 104, interactY: 136, radius: 66, prompt: 'Aurelia', color: '#fde047', solid: true },
       { id: 'pedestal_1', kind: 'book_pedestal', bookWorld: 1, px: 128, py: 146, radius: 42, prompt: 'Buch I',   color: '#34d399' },
       { id: 'pedestal_2', kind: 'book_pedestal', bookWorld: 2, px: 181, py: 146, radius: 42, prompt: 'Buch II',  color: '#fb7185' },
       { id: 'pedestal_3', kind: 'book_pedestal', bookWorld: 3, px: 235, py: 146, radius: 42, prompt: 'Buch III', color: '#38bdf8' },
@@ -276,11 +277,17 @@ function buildHubMountIfNeeded() {
           </div>
         </div>
 
-        <div class="pt-1.5 border-t border-slate-800/90 flex items-center justify-between gap-2">
-          <button id="btn-hub-quick-map" type="button" class="flex-1 py-1.5 px-3.5 rounded-xl bg-gradient-to-r from-emerald-600/35 to-teal-700/35 hover:from-emerald-500/45 hover:to-teal-600/45 border-2 border-emerald-400/75 text-emerald-100 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-[0_0_14px_rgba(16,185,129,0.22)] transition">
-            <span>🌍</span><span>Welten & Gebiete</span>
+        <div class="pt-1.5 border-t border-slate-800/90 flex items-center justify-between gap-1.5 sm:gap-2">
+          <button id="btn-hub-origin-lib" type="button" title="Zur Großen Ursprungsbibliothek (Mathe & Physik Kl. 1–12)"
+            class="py-1.5 px-2.5 sm:px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/75 text-amber-200 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow shrink-0 transition">
+            <span>🏛️</span><span>Große-Bibliothek</span>
           </button>
-          <button id="btn-hub-open-inv" type="button" class="py-1.5 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/70 text-white font-extrabold text-xs sm:text-sm shadow shrink-0 transition">
+          <button id="btn-hub-quick-map" type="button"
+            class="flex-1 min-w-0 py-1.5 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-emerald-600/35 to-teal-700/35 hover:from-emerald-500/45 hover:to-teal-600/45 border-2 border-emerald-400/75 text-emerald-100 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-[0_0_14px_rgba(16,185,129,0.22)] transition">
+            <span>🌍</span><span class="truncate">Welten & Gebiete</span>
+          </button>
+          <button id="btn-hub-open-inv" type="button"
+            class="py-1.5 px-2.5 sm:px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/70 text-white font-extrabold text-xs sm:text-sm shadow shrink-0 transition">
             🎒 Inventar
           </button>
         </div>
@@ -312,6 +319,7 @@ function buildHubMountIfNeeded() {
     </div>
   `;
 
+  document.getElementById('btn-hub-origin-lib').onclick = () => hubCallbacks.onOpenCampaignModal?.();
   document.getElementById('btn-hub-open-inv').onclick = () => {
     if (hubCallbacks.onOpenInventory) hubCallbacks.onOpenInventory();
     else window.dispatchEvent(new CustomEvent('qa:open-inventory'));
@@ -428,6 +436,13 @@ function refreshHubHeaderUI() {
     }`;
   });
   const chestJumpBtn = document.querySelector('[data-hub-jump="chest_room"]');
+  const originLibBtn = document.getElementById('btn-hub-origin-lib');
+  if (originLibBtn) {
+    const masterReady = hasUnclaimedMasterRewards();
+    originLibBtn.innerHTML = masterReady
+      ? '<span>🏛️</span><span>Große-Bibliothek</span><span class="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-bounce">!</span>'
+      : '<span>🏛️</span><span>Große-Bibliothek</span>';
+  }
   if (chestJumpBtn) {
     const ready = isAnyDailyOrWeeklyReady();
     chestJumpBtn.innerHTML = ready ? '🎁 Truhen <span class="text-emerald-300">●</span>' : '🎁 Truhen';
@@ -525,6 +540,57 @@ function findNearestHubObject(room) {
   return best;
 }
 
+export function openAureliaReminderModal() {
+  const books = getSacredBooksCount();
+  const missingWorlds = [1, 2, 3, 4].filter(w => !playerState.sacredBooks?.[w]);
+  const missingCount = missingWorlds.length;
+  const secretReady = isSecretBossUnlocked();
+
+  let reminderHeadline = '';
+  let reminderDetail = '';
+
+  if (missingCount === 4) {
+    reminderHeadline = '📚 Noch alle 4 Heiligen Bücher müssen geborgen werden!';
+    reminderDetail = 'Reise über den <b>Marktplatz im Süden</b> (oder oben über <b>🌍 Welten & Gebiete</b>) in die <b>4 Welten</b> und besiege ihre Dungeon-Bosse, um die vier Bände zurückzuerobern!';
+  } else if (missingCount > 1) {
+    reminderHeadline = `📚 Stark! ${books} geborgen – es fehlen noch ${missingCount} Heilige Bücher!`;
+    reminderDetail = `Dir fehlen nur noch die Bände aus <b>Welt ${missingWorlds.join(', Welt ')}</b>. Sobald alle vier auf ihren Sockeln ruhen, öffnet sich links das violette Portal zu Questlord!`;
+  } else if (missingCount === 1) {
+    reminderHeadline = `📚 Fast geschafft! Nur noch 1 einziges Heiliges Buch fehlt!`;
+    reminderDetail = `Erobere jetzt noch den letzten fehlenden Band aus <b>Welt ${missingWorlds[0]}</b>, um das violette Runenportal zu Questlord zu entriegeln!`;
+  } else if (!playerState.questlordDefeated) {
+    reminderHeadline = '⚡ Alle 4 Heiligen Bücher sind vereint!';
+    reminderDetail = 'Die vier Sockel strahlen wieder in voller Kraft! Tritt hier links in den <b>violetten Runenkreis</b> und stelle dich <b>Questlord</b>!';
+  } else {
+    reminderHeadline = '👑 Questlord ist bezwungen & alle 4 Bücher sind sicher!';
+    reminderDetail = secretReady
+      ? 'Du hast außerdem alle 100 Sterne vereint – rechts lodert das <b>rote Portal</b> zum allerletzten Gegner!'
+      : `Sammle noch alle 100 Sterne (${getTotalStarsEarned()} / 100 ⭐), um rechts auch den dunkelroten Steinring zu erwecken!`;
+  }
+
+  hubCallbacks.openModal?.(
+    '🧙‍♀️ Oberbibliothekarin Aurelia',
+    `<div class="space-y-3 text-xs leading-relaxed text-slate-200">
+      <p>„Willkommen zurück in der Bibliothek, <b>${playerState.username || 'Questen'}</b>!“</p>
+      <div class="bg-slate-900 border border-amber-400/60 rounded-xl p-3 space-y-1.5 shadow">
+        <div class="font-extrabold text-amber-300">${reminderHeadline}</div>
+        <div class="text-slate-300">${reminderDetail}</div>
+        <div class="pt-1 flex items-center gap-2 text-[11px] font-bold">
+          ${[1, 2, 3, 4].map(w => {
+            const ok = Boolean(playerState.sacredBooks?.[w]);
+            return `<span class="px-2 py-0.5 rounded-lg border ${ok ? 'bg-emerald-950/80 border-emerald-400 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-500'}">${ok ? '✓' : '🔒'} Buch ${w}</span>`;
+          }).join('')}
+        </div>
+      </div>
+      <p class="text-[11px] text-slate-400">
+        ${secretReady
+          ? '🔥 <b>Das rote Steinportal rechts ist erwacht!</b> Der Weg zum allerletzten Gegner steht offen!'
+          : '🪨 <i>Der dunkelrote Steinring rechts im Boden erwacht erst, wenn Questlord besiegt ist und alle 100 Sterne dieser Klasse vereint sind …</i>'}
+      </p>
+    </div>`
+  );
+}
+
 /* ================= INTERAKTIONEN IN DEN AKADEMIE-RÄUMEN ================= */
 function interactInHub() {
   if (!HS.active || HS.paused) return;
@@ -535,43 +601,7 @@ function interactInHub() {
   SoundFX.interact();
 
   if (near.kind === 'npc') {
-    const books = getSacredBooksCount();
-    const secretReady = isSecretBossUnlocked();
-    hubCallbacks.openModal?.(
-      `🔐 Goldtruhen-Prüfung (Welt ${wId} • -${LOTTO_CHEST_COST} ${gemMeta.name})`,
-      `<div id="lotto-quiz-scroll-wrap" class="space-y-3">
-        <div class="flex items-center justify-between bg-slate-950/90 px-3 py-2 rounded-xl border ${gemMeta.borderClass} text-xs">
-          <span class="text-amber-300 font-bold">🧰 Einsatz bezahlt – knacke das Schloss!</span>
-          <span class="inline-flex items-center gap-1 font-extrabold ${gemMeta.textClass}">
-            ${spriteImg(gemMeta.key, gemMeta.emoji, 'w-3.5 h-3.5')} ${getWorldGems(wId)}
-          </span>
-        </div>
-
-        <button id="btn-lotto-open-reward" type="button" class="hidden w-full py-3.5 px-5 rounded-xl font-extrabold text-sm sm:text-base tracking-wide shadow-lg"></button>
-
-        <div class="bg-[#151926] border-2 border-slate-700 rounded-xl p-3 font-bold text-xs sm:text-sm text-white leading-relaxed">
-          ${qObj.q}
-        </div>
-
-        <div id="lotto-opts-wrap" class="space-y-2">${optsHtml}</div>
-
-        <div id="lotto-read-notice" class="bg-amber-950/80 border border-amber-400/50 text-amber-200 rounded-xl px-3 py-2 text-xs font-bold flex items-center justify-between">
-          <span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span>
-          <span id="lotto-read-sec" class="font-mono text-amber-300">${READ_SEC}s</span>
-        </div>
-
-        ${qObj.hint ? `
-          <div id="lotto-hint-box" class="hidden bg-sky-950/80 border border-sky-400/50 text-sky-200 p-2.5 rounded-xl text-xs">
-            💡 <b>Denkanstoß:</b> ${qObj.hint}
-          </div>
-          <button id="btn-lotto-hint" type="button" class="text-xs text-sky-400 hover:text-sky-300 underline font-semibold">
-            💡 Kleinen Denkanstoß anzeigen
-          </button>
-        ` : ''}
-
-        <div id="lotto-feedback-box" class="hidden rounded-xl p-3 border-2 text-xs space-y-1"></div>
-      </div>`
-    );
+    openAureliaReminderModal();
     return;
   }
 
@@ -692,7 +722,7 @@ function interactInHub() {
       '📖 Chronik-Pult der Akademie',
       `<div class="space-y-2.5">
         <button id="hub-btn-grade" class="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs">
-          🎓 Jahrgangs-Kampagne wechseln (Klasse 7 ⇄ 9)
+          🏛️ Große Ursprungsbibliothek (Mathe & Physik Kl. 1–12 wechseln)
         </button>
         <button id="hub-btn-replay-story" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-extrabold text-xs">
           🎬 Prolog-Story & Tutorial (Level 0) spielen
@@ -717,6 +747,7 @@ function interactInHub() {
         onComplete: () => {
           pauseAcademyHub(false);
           hubCallbacks.updateUI?.();
+          setTimeout(() => openAureliaReminderModal(), 220);
         }
       });
     };
@@ -1468,7 +1499,7 @@ function renderHubCanvas() {
     drawHubBadge(ctx, 378, ey, eastLabel, markDaily ? '#4ade80' : '#93c5fd', { compact: true, alpha: 0.82 });
   }
 
-  // 3. OBJEKTE & PROXIMITY-SCHILDER (KEIN TEXT-SALAT MEHR!)
+  // 3. OBJEKTE & PROXIMITY-SCHILDER
   const nearObj = findNearestHubObject(room);
 
   room.objects.forEach(obj => {
@@ -1477,15 +1508,20 @@ function renderHubCanvas() {
     let badgeY = oy - 28;
     let labelText = obj.prompt;
     let isNpc = false;
-    let attentionDot = null; // Optionaler kleiner Leuchtpunkt, falls eine Belohnung bereitsteht
+    let attentionDot = null;
 
     if (obj.kind === 'npc' || obj.kind.startsWith('shop_')) {
       isNpc = true;
       const frames = CutSprites[`${obj.sprite}_frames`];
-      const spr = frames?.length ? frames[Math.floor(HS.tick / 26) % frames.length] : CutSprites[obj.sprite];
+      // Aurelia (obj.kind === 'npc') nutzt die ruhige 2-Frame-Stehbewegung aus dem Tutorial (% 2)
+      const frameCount = obj.kind === 'npc' ? Math.min(2, frames?.length || 1) : (frames?.length || 1);
+      const animDiv = obj.kind === 'npc' ? 28 : 26;
+      const spr = frames?.length
+        ? frames[Math.floor(HS.tick / animDiv) % Math.max(1, frameCount)]
+        : CutSprites[obj.sprite];
+
       if (spr) {
         if (obj.kind.startsWith('shop_')) {
-          // Im Shop stehen Lyra & Gorin HINTER dem Tresen -> nur Oberkörper oberhalb der Thekenkante (y=140) zeichnen, wirkt 100% natürlich!
           ctx.save();
           ctx.beginPath();
           ctx.rect(ox - 28, oy - 40, 56, 40);
@@ -1586,10 +1622,6 @@ function renderHubCanvas() {
       badgeY = oy - 22;
     }
 
-    // DARSTELLUNG DER LABELS:
-    // - Wenn Questen direkt davor steht: Kurzes aktives Pill "[E] Name"
-    // - Wenn weiter weg: NUR bei NPCs den reinen Vornamen ("Lyra", "Gorin", "Aurelia") klein anzeigen,
-    //   bei allen Möbeln/Truhen KEIN Textbalken (höchstens ein winziges "!" bei bereiter Tages-Truhe)!
     if (isNear) {
       drawHubBadge(ctx, ox, badgeY, `[E] ${labelText}`, obj.color);
     } else if (isNpc || obj.alwaysLabel) {

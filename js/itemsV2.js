@@ -115,6 +115,46 @@ export const SPECIAL_PETS = {
     effect: 'Allerletztes Prestige-Haustier von Questland (Sieg über den Hüter des 5. Bandes bei 100 % Sternen): Reines Ehren-Symbol ohne Spielvorteil!',
     stats: {},
     isPrestige: true
+  },
+  pet_penguin_gold: {
+    id: 'pet_penguin_gold',
+    name: 'Gold-Pinguin Aurel',
+    icon: '🐧',
+    unlockSource: 'master_chest',
+    hiddenUntilOwned: true,
+    shortBonus: '+1 Rubin & +1 💎 pro Rubin-Fund',
+    effect: 'Meister-Begleiter (Ursprungsbibliothek): Wenn aktiv gewählt, erhältst du bei jedem Rubin-Fund +1 Extra-Rubin & +1 Akademie-Diamant!',
+    stats: { masterGemBonus: 1 }
+  },
+  pet_penguin_ruby: {
+    id: 'pet_penguin_ruby',
+    name: 'Rubin-Pinguin Pyralis',
+    icon: '🐧',
+    unlockSource: 'master_chest',
+    hiddenUntilOwned: true,
+    shortBonus: '+2 Rubine & +2 💎 pro Rubin-Fund',
+    effect: 'Meister-Begleiter (Ursprungsbibliothek): Wenn aktiv gewählt, erhältst du bei jedem Rubin-Fund +2 Extra-Rubine & +2 Akademie-Diamanten!',
+    stats: { masterGemBonus: 2 }
+  },
+  pet_penguin_sapphire: {
+    id: 'pet_penguin_sapphire',
+    name: 'Saphir-Pinguin Frosty',
+    icon: '🐧',
+    unlockSource: 'master_chest',
+    hiddenUntilOwned: true,
+    shortBonus: '+3 Rubine & +3 💎 pro Rubin-Fund',
+    effect: 'Meister-Begleiter (Ursprungsbibliothek): Wenn aktiv gewählt, erhältst du bei jedem Rubin-Fund +3 Extra-Rubine & +3 Akademie-Diamanten!',
+    stats: { masterGemBonus: 3 }
+  },
+  pet_penguin_emerald: {
+    id: 'pet_penguin_emerald',
+    name: 'Smaragd-Pinguin Jade',
+    icon: '🐧',
+    unlockSource: 'master_chest',
+    hiddenUntilOwned: true,
+    shortBonus: '+4 Rubine & +4 💎 pro Rubin-Fund',
+    effect: 'Meister-Begleiter (Ursprungsbibliothek): Wenn aktiv gewählt, erhältst du bei jedem Rubin-Fund +4 Extra-Rubine & +4 Akademie-Diamanten!',
+    stats: { masterGemBonus: 4 }
   }
 };
 
@@ -673,10 +713,96 @@ export const GEAR_CATALOG = {
     spriteKey: 'gear_trk_w4_gyro',
     desc: '+15 % Lauftempo & +15s Boss-Prüfungszeit.',
     stats: { speedPct: 15, bossTimeSec: 15 }
+  },
+  // =========================================================================
+  // V3.2 MEISTER-TRUHE DER URSPRUNGSBIBLIOTHEK (UNSICHTBAR BIS ZUR ABHOLUNG!)
+  // =========================================================================
+  wpn_origin_blade: {
+    id: 'wpn_origin_blade', slot: 'weapon', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'rare',
+    name: 'Ursprungs-Klinge', icon: '⚔️', spriteKey: 'gear_wpn_origin_blade',
+    desc: 'Wenn angelegt: +1 Extra-Rubin & +1 Diamant bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 1 },
+    visual: { bladeMain: '#f59e0b', bladeEdge: '#fef9c3', hilt: '#78350f', glow: '#fde047' }
+  },
+  wpn_champion_staff: {
+    id: 'wpn_champion_staff', slot: 'weapon', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'epic',
+    name: 'Stab der Jahrgänge', icon: '🪄', spriteKey: 'gear_wpn_champion_staff',
+    desc: 'Wenn angelegt: +2 Extra-Rubine & +2 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 2 },
+    visual: { bladeMain: '#38bdf8', bladeEdge: '#ffffff', hilt: '#ca8a04', glow: '#67e8f9' }
+  },
+  wpn_chronicle_saber: {
+    id: 'wpn_chronicle_saber', slot: 'weapon', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'legendary',
+    name: 'Chroniken-Säbel', icon: '⚔️', spriteKey: 'gear_wpn_chronicle_saber',
+    desc: 'Wenn angelegt: +3 Extra-Rubine & +3 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 3 },
+    visual: { bladeMain: '#c084fc', bladeEdge: '#ffffff', hilt: '#facc15', glow: '#e879f9' }
+  },
+
+  arm_scholar_robe: {
+    id: 'arm_scholar_robe', slot: 'armor', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'rare',
+    name: 'Gelehrten-Robe des Ursprungs', icon: '👘', spriteKey: 'gear_arm_scholar_robe',
+    desc: 'Wenn angelegt: +1 Extra-Rubin & +1 Diamant bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 1 },
+    visual: { chestMain: '#be123c', chestDark: '#4c0519', trim: '#fde047' }
+  },
+  arm_champion_plate: {
+    id: 'arm_champion_plate', slot: 'armor', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'epic',
+    name: 'Harnisch des Meisters', icon: '🛡️', spriteKey: 'gear_arm_champion_plate',
+    desc: 'Wenn angelegt: +2 Extra-Rubine & +2 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 2 },
+    visual: { chestMain: '#f59e0b', chestDark: '#78350f', trim: '#ffffff' }
+  },
+  arm_chronicle_mantle: {
+    id: 'arm_chronicle_mantle', slot: 'armor', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'legendary',
+    name: 'Chroniken-Prachtmantel', icon: '🧥', spriteKey: 'gear_arm_chronicle_mantle',
+    desc: 'Wenn angelegt: +3 Extra-Rubine & +3 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 3 },
+    visual: { chestMain: '#7e22ce', chestDark: '#3b0764', trim: '#fde047' }
+  },
+
+  bts_scholar_boots: {
+    id: 'bts_scholar_boots', slot: 'boots', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'rare',
+    name: 'Schuhe des Ursprungs', icon: '👞', spriteKey: 'gear_bts_scholar_boots',
+    desc: 'Wenn angelegt: +1 Extra-Rubin & +1 Diamant bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 1 },
+    visual: { main: '#991b1b', trim: '#fcd34d' }
+  },
+  bts_champion_greaves: {
+    id: 'bts_champion_greaves', slot: 'boots', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'epic',
+    name: 'Meister-Beinschienen', icon: '👢', spriteKey: 'gear_bts_champion_greaves',
+    desc: 'Wenn angelegt: +2 Extra-Rubine & +2 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 2 },
+    visual: { main: '#d97706', trim: '#fef08a' }
+  },
+  bts_chronicle_treads: {
+    id: 'bts_chronicle_treads', slot: 'boots', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'legendary',
+    name: 'Chroniken-Schreiter', icon: '🥾', spriteKey: 'gear_bts_chronicle_treads',
+    desc: 'Wenn angelegt: +3 Extra-Rubine & +3 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 3 },
+    visual: { main: '#6b21a8', trim: '#fde047' }
+  },
+
+  trk_origin_talisman: {
+    id: 'trk_origin_talisman', slot: 'trinket', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'rare',
+    name: 'Ursprungs-Amulett', icon: '📿', spriteKey: 'gear_trk_origin_talisman',
+    desc: 'Wenn angelegt: +1 Extra-Rubin & +1 Diamant bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 1 }
+  },
+  trk_champion_seal: {
+    id: 'trk_champion_seal', slot: 'trinket', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'epic',
+    name: 'Meister-Siegelring', icon: '💍', spriteKey: 'gear_trk_champion_seal',
+    desc: 'Wenn angelegt: +2 Extra-Rubine & +2 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 2 }
+  },
+  trk_chronicle_brooch: {
+    id: 'trk_chronicle_brooch', slot: 'trinket', worldId: 0, source: 'master_chest', hiddenUntilOwned: true, rarity: 'legendary',
+    name: 'Chroniken-Brosche', icon: '🏅', spriteKey: 'gear_trk_chronicle_brooch',
+    desc: 'Wenn angelegt: +3 Extra-Rubine & +3 Diamanten bei jedem Rubin-Fund!',
+    stats: { masterGemBonus: 3 }
   }
 };
 
-/* ================= 4. AKTIVE EFFEKTE FÜR AUREN & TITEL + 100%-PRESTIGE ================= */
 export const AURA_EFFECTS = {
   none:        { desc: 'Kein Zusatz-Effekt', stats: {} },
   emerald:     { desc: '+1 Platz für Heiltränke', stats: { cap_potion_heal: 1 } },
@@ -686,7 +812,11 @@ export const AURA_EFFECTS = {
   prism:       { desc: '+1 Extra-Edelstein & +5s Boss-Zeit', stats: { flatGemBonus: 1, bossTimeSec: 5 } },
   tesla:       { desc: '+10 % Lauftempo', stats: { speedPct: 10 } },
   stardust:    { desc: '+1 Maximal-Mana', stats: { maxMana: 1 } },
-  singularity: { desc: '✨ Reines Prestige-Symbol (100 % & Sieg über Paradoxon)', stats: {}, isPrestige: true }
+  singularity: { desc: '✨ Reines Prestige-Symbol (100 % & Sieg über Paradoxon)', stats: {}, isPrestige: true },
+  aura_origin_spark:   { desc: '+1 Extra-Rubin & +1 Diamant pro Rubin-Fund', stats: { masterGemBonus: 1 } },
+  aura_champion_glow:  { desc: '+2 Extra-Rubine & +2 Diamanten pro Rubin-Fund', stats: { masterGemBonus: 2 } },
+  aura_chronicle_echo: { desc: '+3 Extra-Rubine & +3 Diamanten pro Rubin-Fund', stats: { masterGemBonus: 3 } },
+  aura_cosmic_nebula:  { desc: '+4 Extra-Rubine & +4 Diamanten pro Rubin-Fund', stats: { masterGemBonus: 4 } }
 };
 
 export const TITLE_EFFECTS = {
@@ -699,7 +829,12 @@ export const TITLE_EFFECTS = {
   t_prism:    { desc: '+1 Platz für Manatränke', stats: { cap_potion_mana: 1 } },
   t_polymath: { desc: '+1 Platz für Chronos-Sanduhren', stats: { cap_potion_hourglass: 1 } },
   t_champion: { desc: '+1 Platz für Schriftrollen der Weisheit', stats: { cap_potion_scroll: 1 } },
-  t_paradox:  { desc: '👑 Reiner Ehren-Titel (100 % & Bezwinger von Paradoxon)', stats: {}, isPrestige: true }
+  t_paradox:  { desc: '👑 Reiner Ehren-Titel (100 % & Bezwinger von Paradoxon)', stats: {}, isPrestige: true },
+  t_origin_initiate: { desc: '+1 Extra-Rubin & +1 Diamant pro Rubin-Fund', stats: { masterGemBonus: 1 } },
+  t_champion_master: { desc: '+2 Extra-Rubine & +2 Diamanten pro Rubin-Fund', stats: { masterGemBonus: 2 } },
+  t_chronicle_lord:  { desc: '+3 Extra-Rubine & +3 Diamanten pro Rubin-Fund', stats: { masterGemBonus: 3 } },
+  t_grand_archon:    { desc: '+4 Extra-Rubine & +4 Diamanten pro Rubin-Fund', stats: { masterGemBonus: 4 } },
+  t_ultimate_legend: { desc: '👑 Ultimativer Ehren-Titel aller 24 Jahrgänge (ohne Effekt)', stats: {}, isPrestige: true }
 };
 
 /* ================= 5. HILFSFUNKTIONEN: STATS SUMMIEREN, TRANK-LIMIT & BOSS-LOOT ================= */
@@ -711,8 +846,12 @@ export function getBossDropPoolForWorld(worldId) {
   return Object.values(GEAR_CATALOG).filter(g => g.source === 'boss_drop' && g.worldId === Number(worldId));
 }
 
-export function getOwnedGearBySlot(ownedGearIds = [], slot) {
-  const set = new Set(['wpn_training', 'arm_novice', 'bts_leather', ...(ownedGearIds || [])]);
+export function getOwnedGearBySlot(ownedGearIds = [], slot, globalUnlockedIds = []) {
+  const set = new Set([
+    'wpn_training', 'arm_novice', 'bts_leather',
+    ...(ownedGearIds || []),
+    ...(globalUnlockedIds || [])
+  ]);
   return Object.values(GEAR_CATALOG).filter(g => g.slot === slot && set.has(g.id));
 }
 
@@ -729,6 +868,7 @@ export function computeCombinedHeroStats(playerState) {
     flatGemBonus: 0,
     streakGemBonus: 0,
     clearGemPct: 0,
+    masterGemBonus: 0, // NEU V3.2: +X Rubine & +X Diamanten pro Rubin-Fund (nur von aktiv angelegten Meister-Items!)
     startStreak: 0,
     streakGuard: 0,
     freeHintChancePct: 0,
@@ -764,11 +904,17 @@ export function computeCombinedHeroStats(playerState) {
   applyStatsObj(AURA_EFFECTS[playerState?.equippedAura || 'none']?.stats);
   applyStatsObj(TITLE_EFFECTS[playerState?.equippedTitle || 't_novice']?.stats);
 
-  // Falls eines der neuen Wochen-Streak-Haustiere aktiv ausgerüstet ist, seine 3 starken Boni direkt dazurechnen!
   const prefPet = playerState?.preferredPet;
   if (prefPet && SPECIAL_PETS[prefPet]?.unlockSource === 'weekly') {
     const unlockedList = playerState?.unlockedSpecialPets || [];
     if (unlockedList.includes(prefPet)) {
+      applyStatsObj(SPECIAL_PETS[prefPet].stats);
+    }
+  }
+  // NEU V3.2: Farbige Meister-Pinguine zählen NUR, wenn der Spieler sie im Ankleidezimmer aktiv ausgewählt hat (nicht bei 'auto' oder 'none')!
+  if (prefPet && SPECIAL_PETS[prefPet]?.unlockSource === 'master_chest') {
+    const globalUnlocks = playerState?.unlockedItems || [];
+    if (globalUnlocks.includes(prefPet)) {
       applyStatsObj(SPECIAL_PETS[prefPet].stats);
     }
   }

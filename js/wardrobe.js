@@ -1,9 +1,7 @@
 // js/wardrobe.js
-// Ankleidezimmer (Raum 5 der Questakademie):
-// Exklusiver Ort zum Wechseln von Grund-Kleidung (Hemden/Tuniken), Auren (mit Effekten), Titeln (mit Effekten)
-// & allen 10 Haustieren (Tutorial-Pinguin, 4 Welt-Pets, 3 Wochen-Streak-Pets, Questlord-Drache Lumina & 100%-Echse Lumenling)!
+// Ankleidezimmer der Questakademie (inkl. V3.2 Meister-Truhen-Auren, Farb-Pinguinen & Titeln – komplett unsichtbar bis zur Abholung!)
 
-import { WORLD_CONTENT, POTION_CATALOG } from './catalog.js';
+import { POTION_CATALOG } from './catalog.js';
 import {
   playerState,
   saveState,
@@ -67,7 +65,12 @@ export const AURA_CATALOG = [
   { id: 'prism',       name: 'Prisma-Regenbogen',   icon: '🌈', color: '#38bdf8', rainbow: true, reqType: 'academy', reqVal: 'aura_prism',    reqText: '🏛️ Akademie-Truhe' },
   { id: 'tesla',       name: 'Tesla-Blitzkreis',    icon: '⚡', color: '#22d3ee', reqType: 'academy',  reqVal: 'aura_tesla',    reqText: '🏛️ Akademie-Truhe' },
   { id: 'stardust',    name: 'Sternenstaub-Wirbel', icon: '✨', color: '#e879f9', reqType: 'academy',  reqVal: 'aura_stardust', reqText: '🏛️ Akademie-Truhe' },
-  { id: 'singularity', name: 'Kodex-Singularität',  icon: '🌟', color: '#fde047', reqType: 'prestige', reqVal: 'paradox',       reqText: '100 % & Secret Boss' }
+  { id: 'singularity', name: 'Kodex-Singularität',  icon: '🌟', color: '#fde047', reqType: 'prestige', reqVal: 'paradox',       reqText: '100 % & Secret Boss' },
+  // V3.2 Meister-Truhen-Auren (hiddenUntilOwned -> komplett unsichtbar vor Abholung!)
+  { id: 'aura_origin_spark',   name: 'Ursprungs-Funken',          icon: '✨', color: '#fef08a', reqType: 'master_chest', reqVal: 'aura_origin_spark',   hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 'aura_champion_glow',  name: 'Meister-Aura',              icon: '💫', color: '#fbbf24', reqType: 'master_chest', reqVal: 'aura_champion_glow',  hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 'aura_chronicle_echo', name: 'Chroniken-Wirbel',          icon: '🌀', color: '#a855f7', reqType: 'master_chest', reqVal: 'aura_chronicle_echo', hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 'aura_cosmic_nebula',  name: 'Kosmischer Gelehrten-Nebel',icon: '🌌', color: '#38bdf8', reqType: 'master_chest', reqVal: 'aura_cosmic_nebula',  hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' }
 ];
 
 export const TITLE_CATALOG = [
@@ -80,20 +83,30 @@ export const TITLE_CATALOG = [
   { id: 't_prism',    label: 'Hüter des Prismas',          reqType: 'academy',  reqVal: 't_prism',    reqText: '🏛️ Akademie-Truhe' },
   { id: 't_polymath', label: 'Universal-Gelehrter',        reqType: 'academy',  reqVal: 't_polymath', reqText: '🏛️ Akademie-Truhe' },
   { id: 't_champion', label: 'Akademie-Champion',          reqType: 'academy',  reqVal: 't_champion', reqText: '🏛️ Akademie-Truhe' },
-  { id: 't_paradox',  label: 'Meister über das Paradoxon', reqType: 'prestige', reqVal: 'paradox',    reqText: '100 % & Secret Boss' }
+  { id: 't_paradox',  label: 'Meister über das Paradoxon', reqType: 'prestige', reqVal: 'paradox',    reqText: '100 % & Secret Boss' },
+  // V3.2 Meister-Truhen-Titel (hiddenUntilOwned -> komplett unsichtbar vor Abholung!)
+  { id: 't_origin_initiate', label: 'Ursprungs-Bezwinger',          reqType: 'master_chest', reqVal: 't_origin_initiate', hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 't_champion_master', label: 'Meister-Absolvent',            reqType: 'master_chest', reqVal: 't_champion_master', hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 't_chronicle_lord',  label: 'Bewahrer der Bände',           reqType: 'master_chest', reqVal: 't_chronicle_lord',  hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 't_grand_archon',    label: 'Groß-Archon der Wissenschaft', reqType: 'master_chest', reqVal: 't_grand_archon',    hiddenUntilOwned: true, reqText: '🏆 Meister-Truhe' },
+  { id: 't_ultimate_legend', label: '👑 Legende der 24 Jahrgänge',  reqType: 'master_chest', reqVal: 't_ultimate_legend', hiddenUntilOwned: true, reqText: '🏆 Alle 24 Klassen' }
 ];
 
 export const PET_ABILITY_FALLBACKS = {
-  pet_penguin:    { shortBonus: SPECIAL_PETS.pet_penguin.shortBonus,   effect: SPECIAL_PETS.pet_penguin.effect },
-  pet_salamander: { shortBonus: '+1 ❤️ Max-Herz',                      effect: 'Natur-Vitalität: Du startest jedes Level mit +1 Extra-Maximalherz!' },
-  pet_phoenix:    { shortBonus: '1× 🛡️ Start-Schild',                  effect: 'Wasserschild: Du startest jedes Level automatisch mit 1× aktivem Schutz-Schild!' },
-  pet_owl:        { shortBonus: '+1 💧 Max-Mana',                      effect: 'Kosmisches Wissen: Du startest jedes Level mit +1 Extra-Mana für Physik-Tipps!' },
-  pet_griffin:    { shortBonus: '+15s Boss & +1 💎',                   effect: 'Uhrwerk-Tüftler: +15s Extra-Zeit bei allen Boss-/Wächter-Fragen & +1 Extra-Edelstein pro richtiger Antwort!' },
-  pet_snake:      { shortBonus: SPECIAL_PETS.pet_snake.shortBonus,     effect: SPECIAL_PETS.pet_snake.effect },
-  pet_frog:       { shortBonus: SPECIAL_PETS.pet_frog.shortBonus,      effect: SPECIAL_PETS.pet_frog.effect },
-  pet_ferret:     { shortBonus: SPECIAL_PETS.pet_ferret.shortBonus,    effect: SPECIAL_PETS.pet_ferret.effect },
-  pet_lumina:     { shortBonus: FIFTH_PET_LUMINA.shortBonus,           effect: FIFTH_PET_LUMINA.effect },
-  pet_lumenling:  { shortBonus: SPECIAL_PETS.pet_lumenling.shortBonus, effect: SPECIAL_PETS.pet_lumenling.effect }
+  pet_penguin:          { shortBonus: SPECIAL_PETS.pet_penguin.shortBonus,          effect: SPECIAL_PETS.pet_penguin.effect },
+  pet_salamander:       { shortBonus: '+1 ❤️ Max-Herz',                             effect: 'Natur-Vitalität: Du startest jedes Level mit +1 Extra-Maximalherz!' },
+  pet_phoenix:          { shortBonus: '1× 🛡️ Start-Schild',                         effect: 'Wasserschild: Du startest jedes Level automatisch mit 1× aktivem Schutz-Schild!' },
+  pet_owl:              { shortBonus: '+1 💧 Max-Mana',                             effect: 'Kosmisches Wissen: Du startest jedes Level mit +1 Extra-Mana für Physik-Tipps!' },
+  pet_griffin:          { shortBonus: '+15s Boss & +1 💎',                          effect: 'Uhrwerk-Tüftler: +15s Extra-Zeit bei allen Boss-/Wächter-Fragen & +1 Extra-Edelstein pro richtiger Antwort!' },
+  pet_snake:            { shortBonus: SPECIAL_PETS.pet_snake.shortBonus,            effect: SPECIAL_PETS.pet_snake.effect },
+  pet_frog:             { shortBonus: SPECIAL_PETS.pet_frog.shortBonus,             effect: SPECIAL_PETS.pet_frog.effect },
+  pet_ferret:           { shortBonus: SPECIAL_PETS.pet_ferret.shortBonus,           effect: SPECIAL_PETS.pet_ferret.effect },
+  pet_lumina:           { shortBonus: FIFTH_PET_LUMINA.shortBonus,                  effect: FIFTH_PET_LUMINA.effect },
+  pet_lumenling:        { shortBonus: SPECIAL_PETS.pet_lumenling.shortBonus,        effect: SPECIAL_PETS.pet_lumenling.effect },
+  pet_penguin_gold:     { shortBonus: SPECIAL_PETS.pet_penguin_gold.shortBonus,     effect: SPECIAL_PETS.pet_penguin_gold.effect },
+  pet_penguin_ruby:     { shortBonus: SPECIAL_PETS.pet_penguin_ruby.shortBonus,     effect: SPECIAL_PETS.pet_penguin_ruby.effect },
+  pet_penguin_sapphire: { shortBonus: SPECIAL_PETS.pet_penguin_sapphire.shortBonus, effect: SPECIAL_PETS.pet_penguin_sapphire.effect },
+  pet_penguin_emerald:  { shortBonus: SPECIAL_PETS.pet_penguin_emerald.shortBonus,  effect: SPECIAL_PETS.pet_penguin_emerald.effect }
 };
 
 export function isWorldCompleted(worldId) {
@@ -123,7 +136,6 @@ export function getGlobalProgressStats() {
     totalMedals += (wd.medals || []).length;
   });
 
-  // Nutzt die zentrale Begleiter-Liste aus state.js (inkl. Pinguin, Welt-Pets, Wochen-Pets, Drache & 100%-Echse!)
   const unlockedPets = getOwnedPetsList().map(p => {
     const fb = PET_ABILITY_FALLBACKS[p.id] || {};
     return {
@@ -138,6 +150,7 @@ export function getGlobalProgressStats() {
 
 function isUnlockMet(reqType, reqVal) {
   if (reqType === 'always') return true;
+  if (reqType === 'master_chest') return (playerState.unlockedItems || []).includes(reqVal);
   if (reqType === 'academy') return hasAcademyUnlock(reqVal);
   if (reqType === 'world') return isWorldCompleted(reqVal);
   if (reqType === 'prestige') return Boolean(playerState.prestigeUnlocked || (playerState.secretBossDefeated && getGlobalProgressStats().totalStars >= 100));
@@ -180,7 +193,6 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
   const screen = document.getElementById('screen-character');
   if (!screen) return;
 
-  // Aktuelle Scroll-Positionen (Window + eventuelle Eltern-Scrollcontainer in index.html) vor dem Neuzeichnen sichern
   const prevWinX = preserveScroll ? window.scrollX : 0;
   const prevWinY = preserveScroll ? window.scrollY : 0;
   const scrolledAncestors = [];
@@ -211,22 +223,19 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
     const curW = playerState.activeWorldId || 1;
     selectedPetObj = stats.unlockedPets.find(p => p.id === 'pet_lumina')
       || stats.unlockedPets.find(p => p.worldId === curW)
-      || stats.unlockedPets[0]
+      || stats.unlockedPets.find(p => !p.hiddenUntilOwned)
       || null;
   } else if (playerState.preferredPet !== 'none') {
     selectedPetObj = stats.unlockedPets.find(p => p.id === playerState.preferredPet) || null;
   }
 
-  // Alle aktiven Boni (Ausrüstung + Aura + Titel + aktives Haustier!) für die Live-Übersicht sammeln
   const heroStats = { ...computeCombinedHeroStats(playerState) };
   const pid = selectedPetObj?.id || null;
-  // Welt-Haustiere & Lumina (falls noch nicht in computeCombinedHeroStats enthalten) für die Anzeige ergänzen:
   if (pid === 'pet_salamander') heroStats.maxHearts += 1;
   else if (pid === 'pet_phoenix') heroStats.startShield += 1;
   else if (pid === 'pet_owl') heroStats.maxMana += 1;
   else if (pid === 'pet_griffin') { heroStats.bossTimeSec += 15; heroStats.flatGemBonus += 1; }
   else if (pid === 'pet_lumina') { heroStats.maxHearts += 1; heroStats.maxMana += 1; heroStats.bossTimeSec += 10; }
-  // Falls "Automatisch" aktiv ist und dadurch ein Wochen-Pet gewählt wurde, dessen Stats ergänzen:
   else if (playerState.preferredPet === 'auto' && pid && SPECIAL_PETS[pid]?.unlockSource === 'weekly') {
     Object.entries(SPECIAL_PETS[pid].stats || {}).forEach(([k, v]) => {
       heroStats[k] = (heroStats[k] || 0) + (Number(v) || 0);
@@ -234,6 +243,7 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
   }
 
   const activeBonusBadges = [
+    heroStats.masterGemBonus ? `+${heroStats.masterGemBonus} 🔴 & +${heroStats.masterGemBonus} 💎 pro Rubin-Fund` : '',
     heroStats.maxHearts ? `+${heroStats.maxHearts} ❤️ Max-Herz` : '',
     heroStats.maxMana ? `+${heroStats.maxMana} 💧 Max-Mana` : '',
     heroStats.startShield ? `+${heroStats.startShield} 🛡️ Start-Schild` : '',
@@ -296,8 +306,9 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
     `;
   }).join('');
 
-  // 2. AUREN INKL. EFFEKT-ANZEIGE
-  const aurasHtml = AURA_CATALOG.map(a => {
+  // 2. AUREN (hiddenUntilOwned vor Abholung komplett unsichtbar!)
+  const visibleAuras = AURA_CATALOG.filter(a => !a.hiddenUntilOwned || isUnlockMet(a.reqType, a.reqVal));
+  const aurasHtml = visibleAuras.map(a => {
     const unlocked = isUnlockMet(a.reqType, a.reqVal);
     const equipped = playerState.equippedAura === a.id;
     const effDesc = AURA_EFFECTS[a.id]?.desc || '';
@@ -305,23 +316,24 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
       <button data-select-aura="${a.id}" ${unlocked ? '' : 'disabled'}
         class="p-2.5 rounded-xl border text-left transition ${
           equipped
-            ? 'bg-indigo-600/35 border-amber-400 text-amber-200 shadow'
+            ? 'bg-indigo-600/35 border-amber-400 text-amber-200 shadow cursor-pointer'
             : unlocked
-            ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-200'
+            ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-200 cursor-pointer'
             : 'bg-slate-950/60 border-slate-800/70 text-slate-500 cursor-not-allowed'
         }">
         <div class="flex items-center justify-between gap-2 text-xs font-bold">
           <span class="truncate">${unlocked ? a.icon : '🔒'} ${a.name}</span>
-          <span class="text-[10px] text-slate-400 shrink-0">${equipped ? '✓ Aktiv' : (unlocked ? '' : a.reqText)}</span>
+          <span class="text-[10px] text-slate-400 shrink-0">${equipped ? (a.id !== 'none' ? '✓ Aktiv (Ablegen)' : '✓ Aktiv') : (unlocked ? '' : a.reqText)}</span>
         </div>
         <div class="text-[10px] mt-0.5 ${unlocked ? 'text-emerald-300/90' : 'text-slate-600'} truncate">${effDesc}</div>
       </button>
     `;
   }).join('');
 
-  // 3. ALLE 10 HAUSTIERE (Pinguin, 4 Welt-Pets, 3 Wochen-Streak-Pets, Drache Lumina & 100%-Echse Lumenling!)
+  // 3. HAUSTIERE (Meister-Pinguine tauchen erst nach Abholung auf, Gesamtzähler verrät sie vorher nicht!)
   const lockClass = petLockedInRun ? 'opacity-55 cursor-not-allowed' : '';
   const lockAttr = petLockedInRun ? 'disabled' : '';
+  const baseTotalPets = 10 + stats.unlockedPets.filter(p => p.hiddenUntilOwned).length;
 
   const petOptionsHtml = [
     `<button data-select-pet="auto" ${lockAttr} class="px-3 py-2 rounded-xl border text-xs font-bold transition ${lockClass} ${
@@ -330,21 +342,25 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
     `<button data-select-pet="none" ${lockAttr} class="px-3 py-2 rounded-xl border text-xs font-bold transition ${lockClass} ${
       playerState.preferredPet === 'none' ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:bg-slate-800'
     }">🚫 Ohne Begleiter</button>`,
-    ...stats.unlockedPets.map(pet => `
-      <button data-select-pet="${pet.id}" ${lockAttr} class="px-3 py-2 rounded-xl border text-left text-xs font-bold flex items-center gap-2.5 transition ${lockClass} ${
-        playerState.preferredPet === pet.id ? 'bg-amber-500/25 border-amber-400 text-amber-200 shadow' : 'bg-slate-900/80 border-slate-700 text-slate-200 hover:bg-slate-800'
-      }">
-        ${CutSprites[pet.id] ? spriteImg(pet.id, pet.icon, 'w-8 h-8 shrink-0') : `<span class="text-2xl">${pet.icon}</span>`}
-        <div>
-          <div class="leading-tight">${pet.name}</div>
-          <div class="text-[10px] ${pet.isPrestige ? 'text-amber-300' : 'text-emerald-300'} font-semibold">${pet.shortBonus}</div>
-        </div>
-      </button>
-    `)
+    ...stats.unlockedPets.map(pet => {
+      const isPetActive = playerState.preferredPet === pet.id;
+      return `
+        <button data-select-pet="${pet.id}" ${lockAttr} class="px-3 py-2 rounded-xl border text-left text-xs font-bold flex items-center gap-2.5 transition ${lockClass} ${
+          isPetActive ? 'bg-amber-500/25 border-amber-400 text-amber-200 shadow' : 'bg-slate-900/80 border-slate-700 text-slate-200 hover:bg-slate-800'
+        }">
+          ${CutSprites[pet.id] ? spriteImg(pet.id, pet.icon, 'w-8 h-8 shrink-0') : `<span class="text-2xl">${pet.icon}</span>`}
+          <div>
+            <div class="leading-tight">${pet.name} ${isPetActive ? '<span class="text-[10px] text-amber-300">(✓ Aktiv)</span>' : ''}</div>
+            <div class="text-[10px] ${pet.isPrestige ? 'text-amber-300' : 'text-emerald-300'} font-semibold">${pet.shortBonus}</div>
+          </div>
+        </button>
+      `;
+    })
   ].join('');
 
-  // 4. EHREN-TITEL INKL. EFFEKT-ANZEIGE
-  const titlesHtml = TITLE_CATALOG.map(t => {
+  // 4. EHREN-TITEL (hiddenUntilOwned vor Abholung komplett unsichtbar!)
+  const visibleTitles = TITLE_CATALOG.filter(t => !t.hiddenUntilOwned || isUnlockMet(t.reqType, t.reqVal));
+  const titlesHtml = visibleTitles.map(t => {
     const unlocked = isUnlockMet(t.reqType, t.reqVal);
     const selected = playerState.equippedTitle === t.id;
     const eff = TITLE_EFFECTS[t.id]?.desc || '';
@@ -353,12 +369,15 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
         title="${eff}"
         class="px-2.5 py-1.5 rounded-xl border text-left transition ${
           selected
-            ? 'bg-amber-500 text-slate-950 border-amber-300'
+            ? 'bg-amber-500 text-slate-950 border-amber-300 cursor-pointer'
             : unlocked
-            ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-200'
+            ? 'bg-slate-900/80 hover:bg-slate-800 border-slate-700 text-slate-200 cursor-pointer'
             : 'bg-slate-950/50 border-slate-800 text-slate-600 cursor-not-allowed'
         }">
-        <div class="text-xs font-extrabold">${unlocked ? `🎖️ ${t.label}` : `🔒 ${t.label} (${t.reqText})`}</div>
+        <div class="flex items-center justify-between gap-2 text-xs font-extrabold">
+          <span class="truncate">${unlocked ? `🎖️ ${t.label}` : `🔒 ${t.label} (${t.reqText})`}</span>
+          ${selected && t.id !== 't_novice' ? `<span class="text-[10px] shrink-0">Ablegen ✕</span>` : ''}
+        </div>
         <div class="text-[10px] ${selected ? 'text-slate-900 font-semibold' : (unlocked ? 'text-emerald-300/90' : 'text-slate-600')}">${eff}</div>
       </button>
     `;
@@ -422,8 +441,8 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
 
           <div class="pt-3 border-t border-slate-800">
             <div class="flex items-center justify-between gap-2 mb-2">
-              <h3 class="font-extrabold text-xs uppercase tracking-wider text-emerald-300">🐾 Deine Begleiter (${stats.unlockedPets.length} / 10 entdeckt)</h3>
-              <span class="text-[10px] text-slate-400">${petLockedInRun ? '🔒 Im laufenden Level gesperrt' : 'Welt-Truhen • Wochen-Truhe • Bosse'}</span>
+              <h3 class="font-extrabold text-xs uppercase tracking-wider text-emerald-300">🐾 Deine Begleiter (${stats.unlockedPets.length} / ${baseTotalPets} entdeckt)</h3>
+              <span class="text-[10px] text-slate-400">${petLockedInRun ? '🔒 Im laufenden Level gesperrt' : 'Erneut antippen = Ablegen'}</span>
             </div>
             <div class="flex flex-wrap gap-2">${petOptionsHtml}</div>
           </div>
@@ -458,7 +477,8 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
       const aid = btn.dataset.selectAura;
       const def = AURA_CATALOG.find(a => a.id === aid);
       if (!def || !isUnlockMet(def.reqType, def.reqVal)) return;
-      playerState.equippedAura = aid;
+      // Erneuter Klick auf aktive Aura legt sie wieder ab ('none')
+      playerState.equippedAura = (playerState.equippedAura === aid && aid !== 'none') ? 'none' : aid;
       applyChangeAndRefresh();
     };
   });
@@ -466,7 +486,13 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
   mount.querySelectorAll('[data-select-pet]').forEach(btn => {
     btn.onclick = () => {
       if (isDungeonRunning()) return;
-      playerState.preferredPet = btn.dataset.selectPet;
+      const pidSel = btn.dataset.selectPet;
+      // Erneuter Klick auf ein konkretes aktives Tier legt es wieder ab ('none')
+      if (pidSel !== 'auto' && pidSel !== 'none' && playerState.preferredPet === pidSel) {
+        playerState.preferredPet = 'none';
+      } else {
+        playerState.preferredPet = pidSel;
+      }
       applyChangeAndRefresh();
     };
   });
@@ -476,7 +502,8 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
       const tid = btn.dataset.selectTitle;
       const def = TITLE_CATALOG.find(t => t.id === tid);
       if (!def || !isUnlockMet(def.reqType, def.reqVal)) return;
-      playerState.equippedTitle = tid;
+      // Erneuter Klick auf aktiven Titel setzt auf 't_novice' zurück
+      playerState.equippedTitle = (playerState.equippedTitle === tid && tid !== 't_novice') ? 't_novice' : tid;
       applyChangeAndRefresh();
     };
   });
@@ -493,7 +520,6 @@ export function renderWardrobeScreen(onStateChange, { preserveScroll = false } =
 
   startWardrobePreviewLoop(selectedPetObj?.id || null);
 
-  // Gespeicherte Scroll-Positionen sofort ohne Ruckeln wiederherstellen
   if (preserveScroll) {
     scrolledAncestors.forEach(({ el, top }) => { el.scrollTop = top; });
     if (prevWinY > 0 || prevWinX > 0) {

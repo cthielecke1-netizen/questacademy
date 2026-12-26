@@ -176,14 +176,15 @@ export function drawPaperDollHero(ctx, {
 export function drawHeroFootAura(ctx, x, footY, auraId, tick = 0, radiusX = 14, radiusY = 5.5) {
   if (!auraId || auraId === 'none') return;
 
-  if (auraId === 'singularity') {
-    const pulse = 1 + Math.sin(tick * 0.1) * 0.12;
+  if (auraId === 'singularity' || auraId === 'aura_cosmic_nebula') {
+    const isNebula = auraId === 'aura_cosmic_nebula';
+    const pulse = 1 + Math.sin(tick * 0.1) * 0.13;
     ctx.save();
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.20)';
+    ctx.fillStyle = isNebula ? 'rgba(168, 85, 247, 0.24)' : 'rgba(250, 204, 21, 0.20)';
     ctx.beginPath();
-    ctx.ellipse(Math.round(x), Math.round(footY), radiusX * 1.2 * pulse, radiusY * 1.2 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(Math.round(x), Math.round(footY), radiusX * 1.22 * pulse, radiusY * 1.22 * pulse, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#fde047';
+    ctx.strokeStyle = isNebula ? '#38bdf8' : '#fde047';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(Math.round(x), Math.round(footY), radiusX * 1.15 * pulse, radiusY * 1.15 * pulse, 0, 0, Math.PI * 2);
@@ -192,7 +193,7 @@ export function drawHeroFootAura(ctx, x, footY, auraId, tick = 0, radiusX = 14, 
       const ang = tick * 0.08 + (i * Math.PI) / 2;
       const rx = x + Math.cos(ang) * (radiusX * 1.18);
       const ry = footY + Math.sin(ang) * (radiusY * 1.18);
-      ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#facc15';
+      ctx.fillStyle = isNebula ? (i % 2 === 0 ? '#f0abfc' : '#38bdf8') : (i % 2 === 0 ? '#ffffff' : '#facc15');
       ctx.fillRect(Math.round(rx - 1.5), Math.round(ry - 1.5), 3, 3);
     }
     ctx.restore();
@@ -206,7 +207,10 @@ export function drawHeroFootAura(ctx, x, footY, auraId, tick = 0, radiusX = 14, 
     gold: '#facc15',
     tesla: '#22d3ee',
     stardust: '#e879f9',
-    prism: `hsl(${(tick * 3) % 360}, 90%, 62%)`
+    prism: `hsl(${(tick * 3) % 360}, 90%, 62%)`,
+    aura_origin_spark: '#fef08a',
+    aura_champion_glow: '#fbbf24',
+    aura_chronicle_echo: '#a855f7'
   };
   const col = auraColors[auraId];
   if (!col) return;
@@ -214,16 +218,27 @@ export function drawHeroFootAura(ctx, x, footY, auraId, tick = 0, radiusX = 14, 
   const aPulse = 1 + Math.sin(tick * 0.12) * 0.12;
   ctx.save();
   ctx.fillStyle = col;
-  ctx.globalAlpha = 0.16;
+  ctx.globalAlpha = 0.18;
   ctx.beginPath();
   ctx.ellipse(Math.round(x), Math.round(footY), radiusX * aPulse, radiusY * aPulse, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = col;
-  ctx.globalAlpha = 0.82;
+  ctx.globalAlpha = 0.85;
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.ellipse(Math.round(x), Math.round(footY), radiusX * aPulse, radiusY * aPulse, 0, 0, Math.PI * 2);
   ctx.stroke();
+
+  if (auraId.startsWith('aura_')) {
+    const count = auraId === 'aura_chronicle_echo' ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      const ang = tick * 0.09 + (i * Math.PI * 2) / count;
+      const px = x + Math.cos(ang) * radiusX * 0.95;
+      const py = footY + Math.sin(ang) * radiusY * 0.95;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(px - 1), Math.round(py - 1), 2, 2);
+    }
+  }
   ctx.restore();
 }
 
