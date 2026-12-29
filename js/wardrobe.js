@@ -11,7 +11,7 @@ import {
   getPotionLimit
 } from './state.js';
 import { CutSprites, spriteImg } from './sprites.js';
-import { isDungeonRunning } from './dungeon.js?v=22';
+import { isDungeonRunning } from './dungeon.js?v=351';
 import {
   AURA_EFFECTS,
   TITLE_EFFECTS,

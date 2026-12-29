@@ -19,7 +19,7 @@ import {
 import * as ItemsMod from './itemsV2.js';
 import { preloadAllAssets, CutSprites, spriteImg } from './sprites.js';
 import { drawPaperDollHero, drawHeroFootAura } from './paperDoll.js';
-import { SoundFX } from './dungeon.js?v=21';
+import { SoundFX } from './dungeon.js?v=351';
 import { MusicEngine } from './music.js';
 import { withLoadingScreen } from './loadingScreen.js';
 

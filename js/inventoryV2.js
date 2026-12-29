@@ -19,7 +19,7 @@ import {
   getRankAndTitle,
   getOwnedPetsList
 } from './state.js';
-import { SoundFX } from './dungeon.js?v=22';
+import { SoundFX } from './dungeon.js?v=351';
 import { MusicEngine } from './music.js';
 import {
   SACRED_BOOKS,

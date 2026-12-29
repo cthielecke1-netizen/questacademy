@@ -1533,12 +1533,13 @@ function clearQuizTimer() {
 function preventBackgroundTouchMove(e) {
   const modalEl = document.getElementById('quizModal');
   if (!modalEl || modalEl.classList.contains('hidden')) return;
-  // Falls direkt auf dem dunklen Hintergrund neben der Box gewischt wird -> komplett blockieren
   if (e.target === modalEl) {
     e.preventDefault();
     return;
   }
-  // Innerhalb der Quiz-Karte nur dann Scrollen erlauben, wenn der Inhalt tatsächlich länger als die Box ist
+  // Taps/leichte Fingerbewegungen auf Antwort-Buttons niemals als TouchMove wegblockieren!
+  if (e.target.closest?.('button')) return;
+
   const card = modalEl.firstElementChild;
   if (card && card.scrollHeight <= card.clientHeight) {
     e.preventDefault();
@@ -1672,32 +1673,41 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
   lockNotice.innerHTML = `<span>⏳ Erst in Ruhe lesen – Antworten gesperrt …</span><span id="quizCooldownSec" class="font-mono text-amber-300">${QUIZ_ANSWER_COOLDOWN_SEC}s</span>`;
   cont.appendChild(lockNotice);
 
-  // 5-Sekunden-Countdown zum Freischalten der Antwort-Buttons
-  let unlockRemainingMs = QUIZ_ANSWER_COOLDOWN_SEC * 1000;
+  // 5-Sekunden-Countdown mit ECHTER Systemzeit (immun gegen Browser-Throttling!)
+  const unlockDeadlineMs = performance.now() + QUIZ_ANSWER_COOLDOWN_SEC * 1000;
+
+  const unlockAnswersNow = () => {
+    if (!activeQuiz || !activeQuiz.inputLocked) return;
+    if (quizUnlockInterval) {
+      clearInterval(quizUnlockInterval);
+      quizUnlockInterval = null;
+    }
+    activeQuiz.inputLocked = false;
+    activeQuiz.unlockedAtMs = performance.now();
+    document.getElementById('quizCooldownNotice')?.remove();
+    optionBtns.forEach(b => {
+      if (!b.classList.contains('eliminated') && !activeQuiz.answered) {
+        b.disabled = false;
+        b.style.pointerEvents = 'auto';
+        b.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    });
+  };
+
   quizUnlockInterval = setInterval(() => {
     if (!activeQuiz || activeQuiz.answered) {
       clearInterval(quizUnlockInterval);
       quizUnlockInterval = null;
       return;
     }
-    unlockRemainingMs -= 200;
+    const remMs = unlockDeadlineMs - performance.now();
     const secEl = document.getElementById('quizCooldownSec');
-    if (unlockRemainingMs > 0) {
-      if (secEl) secEl.textContent = `${Math.ceil(unlockRemainingMs / 1000)}s`;
+    if (remMs > 50) {
+      if (secEl) secEl.textContent = `${Math.ceil(remMs / 1000)}s`;
     } else {
-      clearInterval(quizUnlockInterval);
-      quizUnlockInterval = null;
-      activeQuiz.inputLocked = false;
-      activeQuiz.unlockedAtMs = performance.now();
-      lockNotice.remove();
-      optionBtns.forEach(b => {
-        if (!b.classList.contains('eliminated') && !activeQuiz.answered) {
-          b.disabled = false;
-          b.classList.remove('opacity-50', 'cursor-not-allowed');
-        }
-      });
+      unlockAnswersNow();
     }
-  }, 200);
+  }, 100);
 
   const timerBox = document.getElementById('quizTimerBox');
   const timerText = document.getElementById('quizTimerText');
@@ -1711,6 +1721,7 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
     const baseTimeSec = (GS.isBossDungeon ? 30 : 45) + petTimeSec + gearAndWeeklyPetSec;
     let remainingMs = timeLimitSec * 1000;
     let totalMs = remainingMs;
+    let lastTickMs = performance.now();
 
     const renderTimer = () => {
       const sec = Math.ceil(remainingMs / 1000);
@@ -1737,7 +1748,7 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
         phaseBadge.textContent = bossPhaseLabel || '⚔️ BOSS-PRÜFUNG';
       }
 
-      const waitTag = activeQuiz?.inputLocked ? ' (pausiert während Lesezeit)' : '';
+      const waitTag = activeQuiz?.inputLocked ? ' (startet nach Lesezeit)' : '';
       const bonusTag = GS.hourglassActive ? ` (⏳ ${baseTimeSec * 2}s-Modus!)` : '';
       timerText.textContent = `⏱️ ${sec}s${bonusTag}${waitTag}`;
       timerBar.style.width = `${pct}%`;
@@ -1756,12 +1767,19 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
         clearQuizTimer();
         return;
       }
-      // Fairer Schutz: Boss-Uhr läuft erst los, wenn die 5s Antwortsperre vorbei sind!
+      const now = performance.now();
+      // Sicherheitsnetz: Falls der Unlock-Timer gedrosselt wurde, hier sofort mit entsperren!
+      if (activeQuiz.inputLocked && now >= unlockDeadlineMs) {
+        unlockAnswersNow();
+      }
       if (activeQuiz.inputLocked) {
+        lastTickMs = now;
         renderTimer();
         return;
       }
-      remainingMs -= 200;
+      const dt = Math.min(1000, Math.max(0, now - lastTickMs));
+      lastTickMs = now;
+      remainingMs -= dt;
       if (remainingMs <= 0) {
         remainingMs = 0;
         renderTimer();
@@ -1770,7 +1788,7 @@ function openDungeonQuiz({ title, lockKey = null, spriteCanvas, timeLimitSec = 0
       } else {
         renderTimer();
       }
-    }, 200);
+    }, 100);
   } else if (timerBox) {
     timerBox.classList.add('hidden');
   }

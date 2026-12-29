@@ -6,6 +6,7 @@ import {
   playerState,
   saveState,
   getWorldGems,
+  getDiamonds,
   spendWorldGems,
   addWorldGems,
   hasGear,
@@ -33,7 +34,7 @@ import {
 import { preloadAllAssets, CutSprites, spriteImg, gearIconHtml, getWorldGemMeta } from './sprites.js';
 import { preloadChestGifs, playChestOpeningAnimation, drawCrystalSparkles } from './chestAnim.js';
 import { drawPaperDollHero, drawHeroFootAura, drawProceduralLuminaPet } from './paperDoll.js';
-import { SoundFX } from './dungeon.js?v=22';
+import { SoundFX } from './dungeon.js?v=351';
 import { MusicEngine } from './music.js';
 import { openDailyAndWeeklyChestModal, isAnyDailyOrWeeklyReady } from './dailyChestV2.js';
 import {
@@ -299,9 +300,7 @@ function buildHubMountIfNeeded() {
 
       <div class="w-full max-w-[540px] mt-2 retro-box p-2.5 bg-[#151926] space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <div id="hub-context-hint" class="text-xs text-slate-300 font-semibold truncate">
-            Ziehen / WASD = Laufen • Tippen / [E] = Interagieren
-          </div>
+          <div id="hub-currency-bar" class="flex flex-wrap items-center gap-1.5 min-w-0"></div>
           <button id="btnHubAction" type="button" class="px-4 py-1.5 rounded-xl bg-gradient-to-b from-amber-400 to-amber-600 border-2 border-amber-200 shadow-[0_3px_0_#78350f] active:translate-y-0.5 text-slate-950 font-extrabold text-xs shrink-0">
             ✨ AKTION
           </button>
@@ -447,6 +446,31 @@ function refreshHubHeaderUI() {
     const ready = isAnyDailyOrWeeklyReady();
     chestJumpBtn.innerHTML = ready ? '🎁 Truhen <span class="text-emerald-300">●</span>' : '🎁 Truhen';
   }
+  refreshHubCurrencyBar();
+}
+
+function refreshHubCurrencyBar() {
+  const bar = document.getElementById('hub-currency-bar');
+  if (!bar) return;
+
+  const gemsHtml = [1, 2, 3, 4].map(w => {
+    const gm = getWorldGemMeta(w);
+    return `
+      <span title="Welt ${w}: ${gm.name}" class="px-2 py-1 rounded-lg bg-slate-900/95 border ${gm.borderClass} ${gm.textClass} text-xs font-extrabold inline-flex items-center gap-1 tabular-nums">
+        ${spriteImg(gm.key, gm.emoji, 'w-3.5 h-3.5 shrink-0')}
+        <span>${getWorldGems(w)}</span>
+      </span>
+    `;
+  }).join('');
+
+  const diamondsHtml = `
+    <span title="Akademie-Diamanten" class="px-2 py-1 rounded-lg bg-slate-900/95 border border-cyan-400/50 text-cyan-300 text-xs font-extrabold inline-flex items-center gap-1 tabular-nums">
+      ${spriteImg('icon_diamond', '💎', 'w-3.5 h-3.5 shrink-0')}
+      <span>${getDiamonds()}</span>
+    </span>
+  `;
+
+  bar.innerHTML = gemsHtml + diamondsHtml;
 }
 
 /* ================= PIXELGENAUE KOLLISION & TÜR-ÜBERGÄNGE ================= */
@@ -1678,9 +1702,10 @@ function renderHubCanvas() {
   });
   ctx.restore();
 
-  const hintEl = document.getElementById('hub-context-hint');
-  if (hintEl) {
-    hintEl.textContent = nearObj ? `✨ [E] / AKTION: ${nearObj.prompt}` : 'Ziehen / WASD = Laufen • Tippen / [E] = Aktion';
+  const curSig = `${getWorldGems(1)}|${getWorldGems(2)}|${getWorldGems(3)}|${getWorldGems(4)}|${getDiamonds()}`;
+  if (HS._lastCurSig !== curSig) {
+    HS._lastCurSig = curSig;
+    refreshHubCurrencyBar();
   }
 }
 

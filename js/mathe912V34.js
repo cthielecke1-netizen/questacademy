@@ -601,7 +601,7 @@ const MA_10_4_GENS = [
     if (mode === 1) {
       // Hypergeometrisches Lotto-/Ausschuss-Modell mit Binomialkoeffizienten!
       const tasks = [
-        { q: 'Aus einer Gruppe von 8 Schülern soll ein 3-köpfiges Planungsteam (alle gleichberechtigt, ohne Ämter!) gewählt werden. Wie viele Teams sind möglich?', ans: '(8 über 3) = 56 Teams', w1: '8 · 7 · 6 = 336 Teams (Reihenfolge fälschlich mitgezählt!)', w2: '8 · 3 = 24 Teams', w3: '8³ = 512 Teams' },
+        { q: 'Aus einer Gruppe von 8 Schülern soll ein 3-köpfiges Planungsteam (alle gleichberechtigt, ohne Ämter!) gewählt werden. Wie viele Teams sind möglich?', ans: '(8 über 3) = 56 Teams', w1: '8 · 7 · 6 = 336 Teams', w2: '8 · 3 = 24 Teams', w3: '8³ = 512 Teams' },
         { q: 'Beim einem Turnier („Jeder gegen Jeden“, genau 1 Spiel pro Paarung) treten 9 Mannschaften an. Wie viele Spiele finden insgesamt statt?', ans: '(9 über 2) = (9 · 8) / 2 = 36 Spiele', w1: '9 · 8 = 72 Spiele (Hin- und Rückspiel doppelt gezählt!)', w2: '9 · 2 = 18 Spiele', w3: '9² = 81 Spiele' },
         { q: 'In einer Packung mit 6 Sicherungen sind 2 defekt und 4 intakt. Du greifst blind 2 Sicherungen gleichzeitig heraus. Mit welcher Wahrscheinlichkeit sind BEIDE intakt?', ans: '(4 über 2) / (6 über 2) = 6 / 15 = 2/5 (40 %)', w1: '(4/6)² = 16/36 = 4/9 (wie mit Zurücklegen gerechnet!)', w2: '4 / 6 = 2/3', w3: '1 / 15' },
         { q: 'Auf einer Party stoßen alle 10 Gäste genau einmal paarweise miteinander mit den Gläsern an. Wie oft klingen die Gläser?', ans: '(10 über 2) = (10 · 9) / 2 = 45-mal', w1: '10 · 9 = 90-mal (jedes Paar doppelt gezählt!)', w2: '10 · 2 = 20-mal', w3: '100-mal' },
@@ -1084,7 +1084,7 @@ const MA_12_3_GENS = [
         return makeQ(
           `Kumulierte Binomialverteilung (${idx}): Für X ~ B(${n}; p) soll die Wahrscheinlichkeit für „mindestens ${a} Treffer“ P(X ≥ ${a}) mithilfe der kumulierten Verteilungsfunktion F(k) = P(X ≤ k) ausgedrückt werden. Welcher Term ist exakt?`,
           `1 − F(${a - 1})  (= 1 − P(X ≤ ${a - 1}))`,
-          [`1 − F(${a})  (zieht den Trefferfall X = ${a} fälschlich mit ab!)`, `F(${n}) − F(${a})`, `1 − F(${a + 1})`],
+          [`1 − F(${a})`, `F(${n}) − F(${a})`, `1 − F(${a + 1})`],
           `Gegenereignis zu „X ≥ ${a}“ ist „höchstens ${a - 1} Treffer“ (X ≤ ${a - 1})!`,
           `P(X ≥ ${a}) = 1 − P(X ≤ ${a - 1}) = 1 − F(${a - 1}).`
         );
@@ -1093,7 +1093,7 @@ const MA_12_3_GENS = [
         return makeQ(
           `Intervall bei Binomialverteilung (${idx}): Welcher Ausdruck mit F(k) = P(X ≤ k) berechnet für X ~ B(${n}; p) exakt P(${a} ≤ X ≤ ${b}) („von mindestens ${a} bis höchstens ${b} Treffer“)?`,
           `F(${b}) − F(${a - 1})`,
-          [`F(${b}) − F(${a}) (Trefferzahl X = ${a} fälschlich mit abgezogen!)`, `F(${b - 1}) − F(${a - 1})`, `1 − F(${b}) + F(${a})`],
+          [`F(${b}) − F(${a})`, `F(${b - 1}) − F(${a - 1})`, `1 − F(${b}) + F(${a})`],
           `Von allen Fällen bis ${b} (F(${b})) müssen nur diejenigen UNTERHALB von ${a} (also bis ${a - 1}!) abgezogen werden!`,
           `P(${a} ≤ X ≤ ${b}) = P(X ≤ ${b}) − P(X ≤ ${a - 1}) = F(${b}) − F(${a - 1}).`
         );

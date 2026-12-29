@@ -781,7 +781,7 @@ const MA_7_1_GENS = [
       return makeQ(
         `Punkt-vor-Strich mit Vorzeichen (${idx}): Welchen Wert hat (${f1}) · (${f2}) − ${sub}?`,
         `${res}`,
-        [`${-(f1 * f2) - sub} (− · − fälschlich negativ gelassen!)`, `${f1 * (f2 - sub)}`, `${res + 2 * sub}`],
+        [`${-(f1 * f2) - sub}`, `${f1 * (f2 - sub)}`, `${res + 2 * sub}`],
         `Zuerst (${f1}) · (${f2}) = +${f1 * f2} (Minus mal Minus = Plus!), danach − ${sub}!`,
         `(${f1}) · (${f2}) − ${sub} = ${f1 * f2} − ${sub} = ${res}.`
       );
@@ -879,7 +879,7 @@ const MA_7_2_GENS = [
     return makeQ(
       `Direkt oder indirekt proportional? (${idx}): ${pumps1} gleich starke Wasserpumpen leeren ein Becken in ${hours1} Stunden. Wie lange benötigen ${pumps2} solcher Pumpen für dasselbe Becken?`,
       `${hours2} Stunden (antiproportional / produktgleich)`,
-      [`${fmtDE((hours1 / pumps1) * pumps2, 1)} Stunden (fälschlich direkt proportional gerechnet!)`, `${hours2 + 2} Stunden`, `${Math.abs(hours1 - (pumps2 - pumps1)) || 1} Stunden`],
+      [`${fmtDE((hours1 / pumps1) * pumps2, 1)} Stunden`, `${hours2 + 2} Stunden`, `${Math.abs(hours1 - (pumps2 - pumps1)) || 1} Stunden`],
       `Mehr Pumpen brauchen WENIGER Zeit (produktgleich): 1 Pumpe allein bräuchte ${pumps1} · ${hours1} = ${total} Pumpenstunden!`,
       `Gesamtarbeit = ${total} Pumpenstunden ⇒ bei ${pumps2} Pumpen dauert es ${total} : ${pumps2} = ${hours2} Stunden.`
     );

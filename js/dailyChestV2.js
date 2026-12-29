@@ -20,7 +20,7 @@ import {
 import { GEAR_CATALOG, SPECIAL_PETS, WEEKLY_STREAK_PET_IDS } from './itemsV2.js';
 import { spriteImg, gearIconHtml, getWorldGemMeta } from './sprites.js';
 import { playChestOpeningAnimation } from './chestAnim.js';
-import { SoundFX } from './dungeon.js?v=22';
+import { SoundFX } from './dungeon.js?v=351';
 
 const READ_LOCK_SEC = 5;
 const RETRY_LOCK_SEC = 15;

@@ -11,7 +11,7 @@ import { SACRED_BOOKS, getBossChestOddsForSublevel } from './itemsV2.js';
 import { getMissionDefsForSublevel } from './missions.js';
 import { preloadAllAssets, spriteImg, gearIconHtml, getWorldGemMeta } from './sprites.js';
 import { drawPaperDollHero, drawHeroFootAura } from './paperDoll.js';
-import { SoundFX } from './dungeon.js?v=22';
+import { SoundFX } from './dungeon.js?v=351';
 import { MusicEngine } from './music.js';
 import { withLoadingScreen } from './loadingScreen.js';
 

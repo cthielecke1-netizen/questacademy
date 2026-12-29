@@ -20,7 +20,7 @@ import { SACRED_BOOKS, FIFTH_PET_LUMINA } from './itemsV2.js';
 import { preloadAllAssets, CutSprites, spriteImg } from './sprites.js';
 import { drawPaperDollHero, drawHeroFootAura, drawProceduralLuminaPet } from './paperDoll.js';
 import { playChestOpeningAnimation } from './chestAnim.js';
-import { SoundFX } from './dungeon.js?v=22';
+import { SoundFX } from './dungeon.js?v=351';
 import { MusicEngine } from './music.js';
 import {
   QuestlordSprites,
@@ -623,71 +623,57 @@ export async function startFinalBossEncounter(bossType = 'questlord', { onExitTo
       }
     };
 
-    if (bossQuizTimer) clearInterval(bossQuizTimer);
-    bossQuizTimer = setInterval(() => {
+    let isReadLocked = true;
+    const readDeadlineMs = performance.now() + READ_LOCK_SEC * 1000;
+    let lastQuizTickMs = performance.now();
+
+    const unlockFinalBossOpts = () => {
+      if (!isReadLocked) return;
+      isReadLocked = false;
+      lastQuizTickMs = performance.now();
       const tEl = document.getElementById('fb-q-timer');
-      const bEl = document.getElementById('fb-q-bar');
-      if (readRemMs > 0) {
-        readRemMs -= 200;
-        if (readRemMs > 0) {
-          if (tEl) tEl.textContent = `⏳ Lesen (${Math.ceil(readRemMs / 1000)}s)`;
-        } else {
-          optBtns.forEach(b => {
-            if (!answered && !b.classList.contains('eliminated')) {
-              b.disabled = false;
-              b.classList.remove('opacity-50', 'cursor-not-allowed');
-            }
-          });
-        }
-        return;
-      }
-
-      quizRemMs -= 200;
-      const secLeft = Math.max(0, Math.ceil(quizRemMs / 1000));
-      if (tEl) tEl.textContent = `⏱️ ${secLeft}s`;
-      if (bEl) bEl.style.width = `${Math.max(0, (quizRemMs / (totalSec * 1000)) * 100)}%`;
-      if (quizRemMs <= 0) resolveAnswer(false, null, true);
-    }, 200);
-
-    optBtns.forEach((btn, idx) => {
-      btn.onclick = () => {
-        if (readRemMs > 0 || answered) return;
-        resolveAnswer(opts[idx].isCorrect, btn, false);
-      };
-    });
-
-    qBox.querySelector('#btn-fb-q-mana').onclick = () => {
-      if (hintUsed || BS.mana <= 0 || answered) return;
-      hintUsed = true;
-      const freeChance = heroStats.freeHintChancePct || 0;
-      const isFree = Math.random() * 100 < freeChance;
-      if (!isFree) BS.mana -= 1;
-      SoundFX.hint();
-      updateBossHUD();
-
-      const hBox = document.getElementById('fb-q-hint');
-      hBox.innerHTML = `🔮 <b>Tipp${isFree ? ' (Gratis!)' : ''}:</b> ${qObj.hint || ''}`;
-      hBox.classList.remove('hidden');
-
-      let cut = 0;
-      optBtns.forEach((b, i) => {
-        if (!opts[i].isCorrect && cut < 2) {
-          cut++;
-          b.classList.add('eliminated');
-          b.disabled = true;
+      if (tEl) tEl.textContent = `⏱️ ${Math.ceil(quizRemMs / 1000)}s`;
+      optBtns.forEach(b => {
+        if (!answered && !b.classList.contains('eliminated')) {
+          b.disabled = false;
+          b.style.pointerEvents = 'auto';
+          b.classList.remove('opacity-50', 'cursor-not-allowed');
         }
       });
     };
 
-    const scrBtn = qBox.querySelector('#btn-fb-q-scroll');
-    if (scrBtn) {
-      scrBtn.onclick = () => {
-        if (answered || !consumePotion('potion_scroll')) return;
-        BS.scrollsUsed += 1;
-        updateBossHUD();
-        resolveAnswer(true, null, false);
+    if (bossQuizTimer) clearInterval(bossQuizTimer);
+    bossQuizTimer = setInterval(() => {
+      const now = performance.now();
+      const tEl = document.getElementById('fb-q-timer');
+      const bEl = document.getElementById('fb-q-bar');
+
+      if (isReadLocked) {
+        const remRead = readDeadlineMs - now;
+        if (remRead > 50) {
+          if (tEl) tEl.textContent = `⏳ Lesen (${Math.ceil(remRead / 1000)}s)`;
+          return;
+        }
+        unlockFinalBossOpts();
+        return;
+      }
+
+      const dt = Math.min(1000, Math.max(0, now - lastQuizTickMs));
+      lastQuizTickMs = now;
+      quizRemMs -= dt;
+      const secLeft = Math.max(0, Math.ceil(quizRemMs / 1000));
+      if (tEl) tEl.textContent = `⏱️ ${secLeft}s`;
+      if (bEl) bEl.style.width = `${Math.max(0, (quizRemMs / (totalSec * 1000)) * 100)}%`;
+      if (quizRemMs <= 0) resolveAnswer(false, null, true);
+    }, 100);
+
+    optBtns.forEach((btn, idx) => {
+      btn.onclick = () => {
+        if (performance.now() >= readDeadlineMs && isReadLocked) unlockFinalBossOpts();
+        if (isReadLocked || answered) return;
+        resolveAnswer(opts[idx].isCorrect, btn, false);
       };
-    }
+    });
   }
 
   function advancePhaseAfterCorrect() {

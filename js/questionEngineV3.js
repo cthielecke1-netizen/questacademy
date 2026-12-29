@@ -25,8 +25,42 @@ export function fmtDE(num, maxDec = 2) {
   return String(rounded).replace('.', ',');
 }
 
+// Entfernt vorangestellte Themen-Labels wie "Unsere 5 Sinne: ", "Gesunde Pause (12): " oder "Prüfungsfrage: ",
+// lässt aber echte Mathe-/Aufgaben-Doppelpunkte (z. B. "1 : 100", "E: 2x + y = 4" oder ganze Sätze vor dem ":") unberührt!
+export function stripTopicPrefix(rawQuestion) {
+  let s = String(rawQuestion ?? '').trim();
+
+  // 1. Falls vorne ein Label mit Nummer steht wie "💧 Wasser-Versuch (14): Welcher..." -> immer sauber abtrennen!
+  const numberedLabel = /^[^?:.!]{2,55}\(\d+\)\s*:\s+(.+)$/u.exec(s);
+  if (numberedLabel) {
+    return numberedLabel[1].trim();
+  }
+
+  // 2. Falls vorne ein kurzes Themen-Stichwort ohne Nummer steht wie "Unsere 5 Sinne: Welches Organ..."
+  const colonIdx = s.indexOf(': ');
+  if (colonIdx > 1 && colonIdx <= 42) {
+    const prefix = s.slice(0, colonIdx).trim();
+    const rest = s.slice(colonIdx + 2).trim();
+
+    // Nicht abschneiden bei einbuchstabigen Namen ("E: 2x..."), Maßstab ("1 : 100") oder wenn vor dem ":" schon ein Verb/Gleichung steckt
+    const looksLikeMathOrSentence =
+      prefix.length <= 2 ||
+      /[=<>+\-·*/]/.test(prefix) ||
+      /\b(sind|ist|gilt|lautet|berechne|löse|bestimme|gegeben|folge|reihe|muster|ergänze|runde|ordne|vereinfache|multipliziere|dividiere|addiere|subtrahiere|faktorisiere|leite)\b/i.test(prefix);
+
+    // Abschneiden, wenn danach direkt die eigentliche Frage / Aufgabe mit Großbuchstabe, Emoji oder Anführungszeichen beginnt
+    if (!looksLikeMathOrSentence && rest.length >= 12) {
+      return rest;
+    }
+  }
+
+  return s;
+}
+
 // Stellt sicher, dass immer exakt 4 verschiedene Antworttexte vorliegen (Index 0 = richtige Antwort)
 export function makeQ(q, correctAns, wrongList, hint, explanation) {
+  const rawQ = String(q ?? '').trim();
+  const cleanQ = stripTopicPrefix(rawQ);
   const corr = String(correctAns).trim();
   const seen = new Set([corr]);
   const distractors = [];
@@ -60,7 +94,8 @@ export function makeQ(q, correctAns, wrongList, hint, explanation) {
   }
 
   return {
-    q,
+    q: cleanQ,
+    _dedupeKey: `${cleanQ}||${corr}`, // Erlaubt gleiche Fragestellung mit anderen Zufallswerten/Antworten, verhindert aber echte Dubletten!
     options: [corr, distractors[0], distractors[1], distractors[2]],
     correct: 0,
     hint,
@@ -76,45 +111,36 @@ export function randInt(rng, min, max) {
   return Math.floor(rng() * (max - min + 1)) + min;
 }
 
-// Baut aus festen Konzeptfragen + Generator-Funktionen ein eindeutiges Deck der Zielgröße (Standard: 100 Fragen)
 export function assembleHybridDeck(seedKey, staticQuestions = [], generators = [], targetCount = 100) {
   const rng = createSeededRng(seedKey);
   const deck = [];
-  const seenQuestions = new Set();
+  const seenKeys = new Set();
 
   for (const sq of staticQuestions) {
-    if (sq && sq.q && !seenQuestions.has(sq.q)) {
-      seenQuestions.add(sq.q);
-      deck.push(sq);
+    if (!sq || !sq.q) continue;
+    const cleaned = stripTopicPrefix(sq.q);
+    const key = sq._dedupeKey || `${cleaned}||${sq.options?.[0] ?? ''}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      deck.push({ ...sq, q: cleaned });
     }
   }
 
   if (generators.length > 0) {
     let guard = 0;
     let genIdx = 0;
-    while (deck.length < targetCount && guard < targetCount * 18) {
+    while (deck.length < targetCount && guard < targetCount * 24) {
       guard++;
       const fn = generators[genIdx % generators.length];
       genIdx++;
       const item = fn(rng, guard);
-      if (item && item.q && !seenQuestions.has(item.q)) {
-        seenQuestions.add(item.q);
-        deck.push(item);
+      if (!item || !item.q) continue;
+      const cleaned = stripTopicPrefix(item.q);
+      const key = item._dedupeKey || `${cleaned}||${item.options?.[0] ?? ''}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        deck.push({ ...item, q: cleaned });
       }
-    }
-  }
-
-  // Falls bei rein begrifflichen Welten noch Plätze bis 100 offen sind: gezielte Varianten ergänzen
-  let fillIdx = 0;
-  while (deck.length < targetCount && staticQuestions.length > 0 && fillIdx < targetCount * 2) {
-    const base = staticQuestions[fillIdx % staticQuestions.length];
-    fillIdx++;
-    const variantQ = fillIdx <= staticQuestions.length
-      ? `Prüfungsfrage: ${base.q}`
-      : `Wiederholung (${fillIdx}): ${base.q}`;
-    if (!seenQuestions.has(variantQ)) {
-      seenQuestions.add(variantQ);
-      deck.push({ ...base, q: variantQ });
     }
   }
 
