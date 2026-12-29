@@ -1,4 +1,4 @@
-# 🏰 QuestAcademy – Lern-RPG (Version 2.1)
+# 🏰 QuestAcademy – Lern-RPG (Version 3.5.1)
 
 Ein interaktives 16-Bit-Lernrollenspiel für den Physik- und Mathematikunterricht.
 
